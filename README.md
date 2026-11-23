@@ -1,0 +1,201 @@
+# bmc-log-inspector
+
+[![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
+[![Platform](https://img.shields.io/badge/Platform-Windows%2010%2F11-0078D4?logo=windows&logoColor=white)](#兼容性)
+[![License](https://img.shields.io/badge/License-MIT-green)](LICENSE)
+
+服务器 BMC 离线日志巡检工具。读取 LogCollect 采集包，识别设备身份，检查 RAID、硬盘 SMART、内存 CE/UCE、电源、风扇和温度，输出可交付的 HTML/CSV 巡检结果。
+
+适用于无法登录操作系统、只能拿到带外日志的故障排查和定期巡检场景。
+
+> Offline BMC / LogCollect inspection for PowerLeader PR210K/PR210KI servers. No network access, no archive extraction to disk, line-level evidence for every finding.
+
+## 功能
+
+- **身份识别**：BMC 地址取自 BMC 网口配置，序列号取自 FRU；采集包改名、移动后仍可识别。
+- **硬件状态**：活动告警、传感器、CPU、内存、RAID 控制器/逻辑盘/物理盘、电源、风扇。
+- **硬盘健康**：RAID 物理盘状态、介质错误计数、SMART 重映射/不可纠正/待定扇区/CRC、累计通电时间。
+- **内存错误**：可纠正错误（CE）超阈值、不可纠正错误（UCE）、BMC 内存故障预测。
+- **事件复核**：维护日志按规则归类，区分近期事件与历史记录，明确恢复记录不计为故障。
+- **报告导出**：HTML 巡检报告、服务器明细 CSV、硬盘明细 CSV、结构化 JSON，每条结论附文件名和行号。
+- **批量处理**：目录递归扫描，按序列号保留最新采集，进度可见、可随时停止。
+- **完全离线**：不连接 BMC、不上传日志、不执行日志中的命令；单个日志文件 64 MB、单个采集包解压总量 2 GB 上限。
+
+## 快速开始
+
+### 使用发布包（Windows）
+
+1. 从 Releases 下载 `ServerLogInspector_v1.1_portable.zip`（或按[构建](#构建)自行打包）。
+2. 解压后运行 `ServerLogInspector\ServerLogInspector.exe`，无需安装 Python，无需管理员权限。
+3. 选择包含 `LogCollect_*` 文件夹的目录，或直接多选采集包。
+4. 在列表中按 IP、序列号、型号搜索，按结论筛选；点击设备查看检查项、硬盘、历史记录和原始日志。
+5. 点击“导出报告与Excel明细”，选择输出目录。
+
+### 从源码运行
+
+要求 Windows 10/11 x64、Python 3.11+（含 tkinter），无第三方运行依赖。
+
+```powershell
+python app.py
+```
+
+运行测试：
+
+```powershell
+python -m unittest -v
+```
+
+## 输出
+
+导出目录包含：
+
+| 文件 | 内容 |
+|---|---|
+| `服务器巡检明细.csv` | 每台设备的型号、序列号、采集时间、结论、部件概要和检查事项 |
+| `硬盘明细.csv` | 控制器、槽位、型号、容量、硬盘序列号、固件、状态、阵列、通电时间 |
+| `硬件巡检报告.html` | 结论汇总、设备清单、逐台检查依据、历史记录，可直接打印为 PDF |
+| `分析结果.json` | 完整结构化结果，便于二次处理 |
+
+CSV 使用 UTF-8 BOM，Excel 可直接打开。导出始终包含全部已解析设备，不受界面筛选影响。
+
+## 身份识别
+
+设备身份不依赖压缩包路径或文件名，优先从采集包内部读取。
+
+### BMC 地址
+
+1. `dump_info/AppDump/NetConfig/net_info.txt` 中的 `IP Address`；
+2. 存在多个网口时优先 `Net Type: Dedicated`，忽略 `Backup IP` 和 PCIE 网口地址；
+3. 包内无网口配置时，回退到采集包所在目录名（仅接受完整的 IPv4 目录名）。
+
+界面和导出结果会标注地址来源，便于与资产台账核对。
+
+### 序列号与型号
+
+1. `dump_info/AppDump/FruData/fruinfo.txt` 的 `Product Serial Number`、`Product Name`、`Product Manufacturer`；
+2. 回退到包内 `dump_info_<SN>.tar.gz` 文件名；
+3. 再回退到采集包文件名中的 `Datacollect_<SN>_<时间戳>`。
+
+### 采集时间
+
+优先使用采集包文件名中的时间戳；BMC 时钟与采集平台相差 10 分钟以上时，在 `time_basis` 中提示偏差，日志事件时间按 BMC 时区换算为北京时间。
+
+## 检查项与结论
+
+### 检查项
+
+| 检查项 | 数据来源 | 判断依据 |
+|---|---|---|
+| 活动告警 | `current_event.txt` | 非 `System in health state` 即需检查 |
+| CPU | `cpu_info` | 在位状态、型号、核心数 |
+| 内存 | `mem_info` | DIMM 在位、容量、健康状态 |
+| RAID | `RAID_Controller_Info.txt` | 控制器健康、BBU、逻辑盘状态、物理盘健康/固件状态 |
+| 硬盘 SMART | `SMARTAttribute` | 重映射、不可纠正、待定扇区、CRC、通电时间、剩余寿命 |
+| 电源 | `psu_info.txt` | 模块在位、额定功率、输入/输出电压 |
+| 风扇 | `fan_info.txt` | 模块在位、转速；全 0 转标记为待确认 |
+| 传感器 | `sensor_info.txt` | 温度、电压、风扇、功率阈值状态 |
+| 事件日志 | `fdm_output`、`maintenance_log` | 按 `alarm_rules.json` 规则分类，区分近期/历史/恢复 |
+
+### 结论分级
+
+| 结论 | 含义 |
+|---|---|
+| 当前异常 | 存在活动告警，或控制器、逻辑盘、物理盘、传感器当前状态异常 |
+| 需复核 | 近期窗口内有告警记录，或历史记录中存在内存不可纠正错误 |
+| 数据缺项 | 关键数据缺失、N/A，或采集时设备关机，不能当作健康 |
+| 未见当前异常 | 已识别项目未发现当前异常 |
+
+近期窗口默认 7 天（采集前 7 天，不是打开软件当天），可在界面调整为 1–365 天。
+
+## 告警规则
+
+`alarm_rules.json` 与 EXE 同目录，按顺序匹配，首个命中生效：
+
+```json
+[
+  {"name": "内存不可纠正错误", "pattern": "uncorrect(?:able)? error"},
+  {"name": "内存可纠正错误超阈值", "pattern": "correctable error rate exceeded"},
+  {"name": "内存故障预测", "pattern": "prediction result of the Memory\\("},
+  {"name": "电压越限记录", "pattern": "(?:voltage|Volt).*?(?:out of range|exceed|threshold)"},
+  {"name": "RAID或硬盘故障记录", "pattern": "RAID controller.*(?:failure|communication loss)|Physical drive.*(?:FAILED|FOREIGN|DEGRADED|UNCONFIGURED BAD)|smart attribute error"},
+  {"name": "硬件告警记录待复核", "pattern": "\\[(?:Minor|Major|Critical) Warning\\]|\\b(?:ERROR|CRITICAL|FATAL)\\b"}
+]
+```
+
+规则只负责事件归类，不替代活动告警和部件快照判断。文件缺失时使用内置默认规则；正则错误会在解析时明确报错，不会静默跳过。规则从本地文件加载，不从日志内容加载。
+
+## 命令行
+
+```powershell
+ServerLogInspector.exe --scan X:\LogCollect --out X:\巡检结果 --days 7
+python app.py --scan X:\LogCollect --out X:\巡检结果 --days 7
+```
+
+`--scan` 支持目录或单个采集包；`--out` 为导出目录；`--days` 为近期窗口天数。退出码：0 表示全部解析完成，1 表示存在失败采集包。
+
+## 构建
+
+便携版（推荐，启动不需要解压临时文件）：
+
+```powershell
+python -m PyInstaller --noconfirm --clean --onedir --windowed --name ServerLogInspector app.py
+```
+
+单文件版：
+
+```powershell
+python -m PyInstaller --noconfirm --clean --onefile --windowed --name ServerLogInspector app.py
+```
+
+单文件模式启动时会把运行库解压到临时目录。部分终端安全策略会拦截该行为（表现为 `Failed to extract VCRUNTIME140.dll: Permission denied`），此类环境请使用便携版。
+
+## 兼容性
+
+- 适配 PowerLeader PR210K/PR210KI 的 LogCollect 目录结构，不绑定具体 IP、序列号或采集日期。
+- 不宣称通用支持所有厂商；其他 OEM 的采集包可能需要新增适配器。
+- 目标平台 Windows 10/11 x64；源码在 Python 3.11 / 3.12 下验证。
+
+## 已知限制
+
+- 未读取操作系统日志，内存 CE 的故障颗粒定位仍需结合 OS 侧 EDAC/mcelog。
+- 不解析所有 OEM 二进制 SEL，不支持任意 OS 日志或独立 smartctl JSON。
+- 不连接 BMC 实时读取，结论仅代表采集包时点状态。
+- 76 个采集包全量解析约 4–5 分钟，取决于磁盘和 CPU；解析在后台执行，可停止。
+- 关机设备的 RAID、硬盘、风扇数据为关机前记录，工具会标记为“数据缺项”而不是健康。
+
+## 验证
+
+- 15 项单元测试覆盖身份识别、时间换算、告警分类、RAID0、路径穿越、导出转义、重复采集去重。
+- 在 76 台真实 LogCollect 采集包上回归：76/76 台 BMC 地址取自 BMC 网口配置，序列号取自 FRU，与采集目录记录一致，解析失败 0。
+- 采集包改名并移出 IP 目录后，仍能正确识别 BMC 地址、序列号和型号。
+- 测试数据不随仓库分发。
+
+验证细节见 [docs/VERIFICATION.md](docs/VERIFICATION.md)。
+
+## 目录结构
+
+```text
+.
+├── app.py                  # Tk 界面与命令行入口
+├── core.py                 # 采集包解析、检查、导出
+├── test_core.py            # 单元测试
+├── smoke_ui.py             # 界面冒烟脚本
+├── alarm_rules.json        # 告警规则
+├── docs/
+│   └── VERIFICATION.md     # 验证记录
+├── CHANGELOG.md
+├── LICENSE
+└── README.md
+```
+
+## 安全与隐私
+
+- 工具仅在本机读取文件，不联网、不上传、不修改服务器。
+- 日志中的命令不会被解析执行；压缩包不会被整体解压到磁盘。
+- 导出的 CSV/JSON 包含 BMC 地址、服务器序列号和硬盘序列号，请按内部数据要求保管，不要连同真实采集包提交到公开仓库。
+
+## 许可
+
+[MIT](LICENSE)
+
+本项目为第三方运维工具，与 PowerLeader、华为及其关联公司无隶属关系，不代表厂商官方立场。

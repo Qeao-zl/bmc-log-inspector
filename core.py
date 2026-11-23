@@ -1,0 +1,596 @@
+"""Offline LogCollect parser. No network access and no archive extraction to disk."""
+from pathlib import Path
+import csv, html, io, json, os, re, sys, tarfile, zipfile
+from collections import defaultdict
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from datetime import datetime, timedelta
+from functools import lru_cache
+
+VERSION = '1.1.0'
+TARGETS = {'current_event.txt', 'sensor_info.txt', 'fdm_output', 'maintenance_log',
+           'RAID_Controller_Info.txt', 'SMARTAttribute', 'cpu_info', 'mem_info',
+           'fan_info.txt', 'psu_info.txt', 'dump_log', 'time_zone.txt', 'SAS_Log',
+           'SATA_Log', 'fruinfo.txt', 'net_info.txt'}
+MAX_MEMBER = 64 * 1024 * 1024
+MAX_TOTAL = 2 * 1024 * 1024 * 1024
+DEFAULT_RULES = [
+    {'name': '内存不可纠正错误', 'pattern': r'uncorrect(?:able)? error'},
+    {'name': '内存可纠正错误超阈值', 'pattern': r'correctable error rate exceeded'},
+    {'name': '内存故障预测', 'pattern': r'prediction result of the Memory\('},
+    {'name': '电压越限记录', 'pattern': r'(?:voltage|Volt).*?(?:out of range|exceed|threshold)'},
+    {'name': 'RAID或硬盘故障记录', 'pattern': r'RAID controller.*(?:failure|communication loss)|Physical drive.*(?:FAILED|FOREIGN|DEGRADED|UNCONFIGURED BAD)|smart attribute error'},
+    {'name': '硬件告警记录待复核', 'pattern': r'\[(?:Minor|Major|Critical) Warning\]|\b(?:ERROR|CRITICAL|FATAL)\b'},
+]
+
+
+def install_dir():
+    return Path(sys.executable).parent if getattr(sys, 'frozen', False) else Path(__file__).resolve().parent
+
+
+@lru_cache(maxsize=1)
+def load_rules():
+    path = install_dir() / 'alarm_rules.json'
+    rules = json.loads(path.read_text(encoding='utf-8-sig')) if path.exists() else DEFAULT_RULES
+    if not isinstance(rules, list):
+        raise ValueError('alarm_rules.json 必须为规则数组')
+    for rule in rules:
+        if not isinstance(rule, dict) or not isinstance(rule.get('name'), str) or not isinstance(rule.get('pattern'), str):
+            raise ValueError('每条告警规则必须有 name 和 pattern 文本')
+        re.compile(rule['pattern'], re.I)
+    return rules
+
+
+def decode(b):
+    for enc in ('utf-8-sig', 'gb18030'):
+        try:
+            return b.decode(enc)
+        except UnicodeError:
+            pass
+    return b.decode('utf-8', 'replace')
+
+
+def read_archive(path):
+    texts = {}
+    budget = [0]
+
+    def read_tar(stream, prefix=''):
+        with tarfile.open(fileobj=stream, mode='r|*') as t:
+            for m in t:
+                if not m.isfile():
+                    continue
+                budget[0] += m.size
+                if budget[0] > MAX_TOTAL:
+                    raise ValueError('采集包解压数据超过2GB安全上限')
+                name = m.name.replace('\\', '/')
+                if name.rsplit('/', 1)[-1] not in TARGETS:
+                    continue
+                if m.size > MAX_MEMBER:
+                    raise ValueError('日志文件超过64MB安全上限: ' + name)
+                texts[prefix + name] = decode(t.extractfile(m).read(MAX_MEMBER + 1))
+
+    if str(path).lower().endswith('.zip'):
+        with zipfile.ZipFile(path) as z:
+            for m in z.infolist():
+                if m.is_dir():
+                    continue
+                name = m.filename.replace('\\', '/')
+                if name.endswith(('.tar.gz', '.tgz', '.tar')):
+                    if m.file_size > MAX_TOTAL:
+                        raise ValueError('内层采集包过大')
+                    with z.open(m) as stream:
+                        read_tar(stream, name + '!')
+                elif name.rsplit('/', 1)[-1] in TARGETS:
+                    budget[0] += m.file_size
+                    if m.file_size > MAX_MEMBER or budget[0] > MAX_TOTAL:
+                        raise ValueError('日志超过安全上限')
+                    texts[name] = decode(z.read(m))
+    else:
+        with open(path, 'rb') as f:
+            read_tar(f)
+    if not texts:
+        raise ValueError('未识别到LogCollect硬件日志，不支持此文件格式')
+    return texts
+
+
+def _valid_ip(value):
+    parts = value.split('.')
+    return len(parts) == 4 and all(p.isdigit() and 0 <= int(p) <= 255 for p in parts)
+
+
+def ip_from_net_info(text):
+    """BMC management IP from NetConfig/net_info.txt, preferred over any path name."""
+    if not text:
+        return ''
+    blocks = re.split(r'(?m)^\s*EthGroup ID\s*:', text)[1:]
+    found = []
+    for block in blocks:
+        mtype = re.search(r'(?m)^\s*Net Type\s*:\s*(\S+)', block)
+        mip = re.search(r'(?m)^\s*IP Address\s*:\s*((?:\d{1,3}\.){3}\d{1,3})', block)
+        if mip and _valid_ip(mip[1]):
+            found.append((mtype[1].lower() if mtype else '', mip[1]))
+    for kind, ip in found:
+        if 'dedicated' in kind:
+            return ip
+    if found:
+        return found[0][1]
+    m = re.search(r'(?m)^\s*IP Address\s*:\s*((?:\d{1,3}\.){3}\d{1,3})', text)
+    return m[1] if m and _valid_ip(m[1]) else ''
+
+
+def ip_from_path(path):
+    """Fallback only: nearest parent directory that is exactly an IPv4 address."""
+    for parent in (path.parent, *path.parents):
+        name = parent.name
+        if re.fullmatch(r'(?:\d{1,3}\.){3}\d{1,3}', name) and _valid_ip(name):
+            return name
+    return ''
+
+
+def _first_field(text, label):
+    m = re.search(r'(?m)^\s*' + re.escape(label) + r'\s*:\s*(\S.*?)\s*$', text)
+    return m[1].strip() if m else ''
+
+
+def fru_fields(text):
+    if not text:
+        return {'sn': '', 'model': '', 'vendor': ''}
+    return {
+        'sn': _first_field(text, 'Product Serial Number'),
+        'model': _first_field(text, 'Product Name'),
+        'vendor': _first_field(text, 'Product Manufacturer'),
+    }
+
+
+def sn_from_members(keys):
+    for key in keys:
+        m = re.search(r'dump_info_([^/!]+?)\.(?:tar\.gz|tgz|tar)!', key)
+        if m and m[1].strip():
+            return m[1].strip()
+    return ''
+
+
+def sn_from_filename(name):
+    m = re.search(r'Datacollect_([A-Za-z0-9]+)_\d{14,17}', name, re.I)
+    return m[1] if m else ''
+
+
+def zip_timestamp(name):
+    m = re.search(r'_(\d{14})\d{0,3}\.(?:zip|tar\.gz|tgz|tar)$', name, re.I)
+    if not m:
+        return None
+    try:
+        return datetime.strptime(m[1], '%Y%m%d%H%M%S')
+    except ValueError:
+        return None
+
+
+def dump_timestamp(text):
+    m = re.search(r'begin at (\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)', text or '')
+    if not m:
+        return None
+    try:
+        return datetime.strptime(m[1], '%Y-%m-%d %H:%M:%S')
+    except ValueError:
+        return None
+
+
+def beijing_delta_hours(tz_text):
+    """Hours to add to a BMC clock reading to reach Beijing time."""
+    s = (tz_text or '').replace(' ', '')
+    if not s:
+        return 0.0
+    if re.search(r'UTC\(UTC\)|UTC\(GMT\)|GMT\(UTC\)|GMT\(GMT\)', s):
+        return 8.0
+    m = re.search(r'UTC([+-])(\d{1,2})(?::?(\d{2}))?', s)
+    if m:
+        offset = int(m[2]) + (int(m[3]) if m[3] else 0) / 60
+        if m[1] == '-':
+            offset = -offset
+        return 8.0 - offset
+    if re.search(r'CST|UTC\+08', s):
+        return 0.0
+    return 8.0 if 'UTC' in s.upper() else 0.0
+
+
+def raid_parse(text):
+    result = {k: [] for k in ('controllers', 'vds', 'arrays', 'disks')}
+    section = None
+    ctrl = ''
+    item = None
+    keys = {'controllers': 'Controller Name', 'vds': 'Target ID', 'arrays': 'Array ID', 'disks': 'ID'}
+    for ln, line in enumerate(text.splitlines(), 1):
+        m = re.match(r'^RAID Controller #(\d+) Information', line)
+        if m:
+            section = 'controllers'
+            ctrl = m[1]
+            item = None
+        elif line.startswith('Logical Drive Information'):
+            section = 'vds'
+            item = None
+        elif line.startswith('Disk Array Information'):
+            section = 'arrays'
+            item = None
+        elif line.startswith('Physical Drives Information'):
+            section = 'disks'
+            item = None
+        elif line.startswith('Pass Through Drives Information'):
+            section = 'disks'
+            ctrl = '直通'
+            item = None
+        m = re.match(r'^\s*([^:]+?)\s*:\s*(.*?)\s*$', line)
+        if not m or not section:
+            continue
+        key, val = m.groups()
+        if key == keys[section]:
+            item = {'controller': ctrl, 'line': ln}
+            result[section].append(item)
+        if item is not None:
+            item[key] = val
+    for disk in result['disks']:
+        members = [v for v in result['vds'] if v['controller'] == disk['controller']
+                   and disk.get('ID') in re.split(r'[,\s]+', v.get('PD participating in LD (ID#)', ''))]
+        disk['阵列'] = '; '.join('VD ' + v.get('Target ID', '?') + ' / ' + v.get('Type', '?') + ' / ' + v.get('State', '?') for v in members) \
+            or ('热备 ' + disk.get('Hot Spare', '') if disk.get('Hot Spare') not in (None, 'None', 'N/A') else disk.get('Firmware State', '未提供'))
+    return result
+
+
+def _component_of(line):
+    m = re.search(r'RAID controller card\s*(\d+)', line, re.I)
+    if m:
+        return 'RAID卡' + m[1]
+    m = re.search(r'DIMM\d+|CPU\d+|Disk\d+|PSU\d+|Fan\d+|\d+V_\d+(?:_Volt)?', line, re.I)
+    return m[0] if m else '硬件事件'
+
+
+def parse(path, days=7):
+    path = Path(path)
+    texts = read_archive(path)
+
+    def key_for(suffix, prefer=''):
+        cands = [k for k in texts if k == suffix or k.endswith('/' + suffix)]
+        if prefer:
+            for k in cands:
+                if prefer in k:
+                    return k
+        return cands[0] if cands else ''
+
+    def get(suffix, prefer=''):
+        return texts.get(key_for(suffix, prefer), '')
+
+    def source(suffix, prefer=''):
+        return key_for(suffix, prefer)
+
+    tz = get('time_zone.txt')
+    delta = beijing_delta_hours(tz)
+    fru = fru_fields(get('fruinfo.txt', 'FruData'))
+    ip = ip_from_net_info(get('net_info.txt'))
+    ip_source = 'BMC网口配置'
+    if not ip:
+        ip = ip_from_path(path)
+        ip_source = '采集目录名' if ip else '未识别'
+    sn = fru['sn'] if fru['sn'] and fru['sn'].upper() not in ('N/A', 'UNKNOWN') else ''
+    sn_source = 'FRU'
+    if not sn:
+        sn = sn_from_members(texts.keys())
+        sn_source = '采集包内文件名'
+    if not sn:
+        sn = sn_from_filename(path.name)
+        sn_source = '采集包文件名'
+    if not sn:
+        sn = '未识别'
+        sn_source = '未识别'
+
+    zip_dt = zip_timestamp(path.name)
+    dump_dt = dump_timestamp(get('dump_log'))
+    bmc_dt = dump_dt + timedelta(hours=delta) if dump_dt else None
+    display_dt = zip_dt or bmc_dt
+    base_dt = bmc_dt or display_dt
+    basis = []
+    if zip_dt:
+        basis.append('采集包文件名时间')
+    elif bmc_dt:
+        basis.append('BMC日志时间（已按BMC时区换算）')
+    else:
+        basis.append('采集时间未识别')
+    if zip_dt and bmc_dt:
+        skew = (zip_dt - bmc_dt).total_seconds() / 60
+        if abs(skew) >= 10:
+            basis.append(f'BMC时钟比采集平台{"慢" if skew > 0 else "快"}约{int(abs(skew))}分钟')
+
+    h = {'ip': ip, 'sn': sn, 'model': fru['model'] or '', 'vendor': fru['vendor'] or '',
+         'ip_source': ip_source, 'sn_source': sn_source, 'source': str(path),
+         'collected': display_dt.strftime('%Y-%m-%d %H:%M:%S') if display_dt else '未识别',
+         'collected_bmc': bmc_dt.strftime('%Y-%m-%d %H:%M:%S') if bmc_dt else '',
+         'time_basis': '；'.join(basis),
+         'texts': texts, 'findings': [], 'history': [], 'components': {}, 'recent_days': days}
+
+    def add(level, component, message, file='', line=0, evidence=''):
+        h['findings'].append(dict(level=level, component=component, message=message, file=file, line=line, evidence=evidence))
+
+    current = re.sub(r'\s+', ' ', get('current_event.txt')).strip()
+    if not current:
+        add('缺项', '活动告警', '缺少活动告警快照')
+    elif re.fullmatch(r'System in health state\.?', current, re.I):
+        h['components']['活动告警'] = '无活动告警'
+    else:
+        add('当前', '活动告警', '存在活动告警，请查看原文', source('current_event.txt'), 1, current[:500])
+        h['components']['活动告警'] = '需检查'
+
+    raid = raid_parse(get('RAID_Controller_Info.txt'))
+    h.update(raid)
+    if not raid['controllers'] and not raid['disks']:
+        add('缺项', '存储', '未取得控制器或物理盘状态')
+    for c in raid['controllers']:
+        health = c.get('Controller Health', 'N/A')
+        if health in ('N/A', 'Unknown', ''):
+            add('缺项', '存储', '控制器状态不可读', source('RAID_Controller_Info.txt'), c['line'])
+        elif health != 'Normal':
+            add('当前', '存储', '控制器状态 ' + health, source('RAID_Controller_Info.txt'), c['line'])
+        if c.get('BBU Health') not in (None, 'N/A', 'Normal', 'Unknown', ''):
+            add('当前', '存储', '缓存保护状态 ' + c['BBU Health'], source('RAID_Controller_Info.txt'), c['line'])
+    for v in raid['vds']:
+        if v.get('State') != 'Optimal':
+            add('缺项' if v.get('State') in ('N/A', None) else '当前', '存储',
+                'VD ' + v.get('Target ID', '?') + ' 状态 ' + v.get('State', '未提供'), source('RAID_Controller_Info.txt'), v['line'])
+    for d in raid['disks']:
+        if d.get('Health Status') not in ('Normal', None, 'N/A'):
+            add('当前', '硬盘', d.get('Device Name', '') + ' 健康状态 ' + d['Health Status'], source('RAID_Controller_Info.txt'), d['line'])
+        if d.get('Firmware State', '').upper() in ('FAILED', 'OFFLINE', 'UNCONFIGURED BAD'):
+            add('当前', '硬盘', d.get('Device Name', '') + ' ' + d['Firmware State'], source('RAID_Controller_Info.txt'), d['line'])
+    h['components']['存储'] = f"{len(raid['disks'])}盘 / {len(raid['vds'])}卷" if raid['disks'] else '状态缺失'
+
+    for component, file, sep in [('CPU', 'cpu_info', ','), ('内存', 'mem_info', ','), ('风扇', 'fan_info.txt', '|'), ('电源', 'psu_info.txt', '|')]:
+        text = get(file)
+        rows = []
+        for ln, line in enumerate(text.splitlines(), 1):
+            vals = [x.strip() for x in line.split(sep)]
+            valid = (component == 'CPU' and line.strip().startswith('Cpu')) \
+                or (component == '内存' and line.strip().startswith('Memory') and 'NO DIMM' not in line) \
+                or (component == '风扇' and line.startswith('Fan Module')) \
+                or (component == '电源' and bool(vals and vals[0].isdigit()))
+            if valid:
+                rows.append((ln, vals))
+        h['components'][component] = f'{len(rows)}个在位' if rows else '缺项'
+        if not rows:
+            add('缺项', component, '未取得有效部件清单', source(file))
+        for ln, v in rows:
+            if component == '内存' and v and v[-1] != 'OK':
+                add('当前', component, v[2] + ' ' + v[-1], source(file), ln)
+            if component in ('CPU', '电源') and len(v) > 1 and v[1] != 'present':
+                add('当前', component, v[0] + ' ' + v[1], source(file), ln)
+        if component == '风扇':
+            speeds = [float(v[3]) for _, v in rows if len(v) > 3 and re.fullmatch(r'\d+(?:\.\d+)?', v[3])]
+            if speeds and not any(speeds):
+                add('缺项', '风扇', '全部风扇0转，需确认主机电源状态，不能直接判故障', source(file), rows[0][0])
+            elif speeds and min(speeds) == 0:
+                add('当前', '风扇', '部分风扇0转，检查模块状态', source(file))
+
+    sensor = get('sensor_info.txt')
+    if not sensor:
+        add('缺项', '传感器', '缺少温度、电压传感器快照')
+    for ln, line in enumerate(sensor.splitlines(), 1):
+        v = [x.strip() for x in line.split('|')]
+        if len(v) > 4 and v[3] in ('degrees C', 'Volts', 'RPM', 'Watts') and v[4] not in ('ok', 'na', 'ns', ''):
+            add('当前', '传感器', v[1] + ' ' + v[2] + ' ' + v[3] + ' 状态 ' + v[4], source('sensor_info.txt'), ln, line)
+
+    events = defaultdict(list)
+    rules = load_rules()
+    for suffix in ('fdm_output', 'maintenance_log'):
+        for ln, line in enumerate(get(suffix).splitlines(), 1):
+            if not re.match(r'\d{4}-\d\d-\d\d \d\d:\d\d:\d\d', line):
+                continue  # 只处理带时间戳的事件行，跳过 IERRCODE 等续行
+            rule = next((r for r in rules if re.search(r['pattern'], line, re.I)), None)
+            if not rule:
+                continue
+            cleared = bool(re.search(r'\b(?:deasserted|recovered|cleared|recovery)\b', line, re.I))
+            date = re.search(r'\d{4}-\d\d-\d\d \d\d:\d\d:\d\d', line)
+            when = datetime.fromisoformat(date[0]) if date else None
+            if when:
+                when += timedelta(hours=8 if re.search(r'\bUTC\b', line, re.I) else delta)
+            component = _component_of(line)
+            kind = rule['name'] + ('（恢复记录）' if cleared else '')
+            recent = bool(not cleared and base_dt and when
+                          and -7200 <= (base_dt - when).total_seconds() <= days * 86400)
+            events[(recent, component, kind)].append((when, ln, line, source(suffix)))
+    for (recent, component, kind), rows in events.items():
+        last = max(rows, key=lambda v: v[0] or datetime.min)
+        first = min(rows, key=lambda v: v[0] or datetime.min)
+        span = f'{first[0]} 至 {last[0]}' if first[0] and last[0] and first[0] != last[0] else str(last[0] or '时间未知')
+        message = f'{component} {kind}，{len(rows)}条记录；{span}'
+        item = dict(level='近期' if recent else '历史', component=component, message=message,
+                    file=last[3], line=last[1], evidence=last[2])
+        (h['findings'] if recent else h['history']).append(item)
+
+    h['smart'] = []
+    for name, text in texts.items():
+        if not name.endswith('SMARTAttribute'):
+            continue
+        attrs = {}
+        for ln, line in enumerate(text.splitlines(), 1):
+            v = [x.strip() for x in line.split('|')[1:-1]]
+            if len(v) == 10 and v[0].isdigit():
+                attrs[v[0]] = {'name': v[1], 'raw': v[-1], 'line': ln, 'failed': v[8]}
+        h['smart'].append({'file': name, 'attributes': attrs})
+        nonzero = [k + '=' + v['raw'] for k, v in attrs.items() if k in ('5', '187', '197', '198', '199') and re.match(r'[1-9]\d*', v['raw'])]
+        if nonzero:
+            h['history'].append(dict(level='历史', component='SMART', message='累计计数 ' + ', '.join(nonzero) + '；需核对采样日期及增量', file=name, line=1, evidence=''))
+
+    levels = {x['level'] for x in h['findings']}
+    uce_history = [x for x in h['history'] if '内存不可纠正错误' in x['message']]
+    if uce_history and not any('内存不可纠正错误' in x['message'] for x in h['findings']):
+        first = uce_history[0]
+        add('复核', '内存', '历史记录存在内存不可纠正错误，需复核是否已更换或处理', first['file'], first['line'], first['message'])
+        levels.add('复核')
+    h['status'] = '当前异常' if '当前' in levels else '需复核' if '近期' in levels \
+        else '需复核' if '复核' in levels else '数据缺项' if '缺项' in levels else '未见当前异常'
+    return h
+
+
+def _looks_like_package(path):
+    """重命名后的采集包也要能识别：ZIP 看成员结构，TAR 看前几个成员。"""
+    name = path.name.lower()
+    try:
+        if name.endswith('.zip'):
+            with zipfile.ZipFile(path) as z:
+                for member in z.namelist()[:300]:
+                    member = member.replace('\\', '/')
+                    if member.startswith('dump_info/') or '/dump_info/' in member:
+                        return True
+                    if member.endswith(('.tar.gz', '.tgz', '.tar')):
+                        return True
+        elif name.endswith(('.tar.gz', '.tgz', '.tar')):
+            with tarfile.open(path, 'r|*') as t:
+                for i, m in enumerate(t):
+                    if m.name.replace('\\', '/').startswith('dump_info/'):
+                        return True
+                    if i > 60:
+                        break
+    except (OSError, tarfile.TarError, zipfile.BadZipFile):
+        return False
+    return False
+
+
+def discover(folder):
+    base = install_dir().resolve()
+    skip = {'boot_test', '_test_tmp', '_tmpcases', '__pycache__', '_build'}
+    found = []
+    for p in Path(folder).rglob('*'):
+        if not p.is_file():
+            continue
+        if any(part in skip for part in p.parts):
+            continue
+        name = p.name.lower()
+        if not name.endswith(('.zip', '.tar.gz', '.tgz', '.tar')):
+            continue
+        try:
+            resolved = p.resolve()
+            if resolved == base or base in resolved.parents:
+                continue
+        except OSError:
+            pass
+        if name.startswith('datacollect_') or _looks_like_package(p):
+            found.append(p)
+    return sorted(found)
+
+
+def _time_key(host):
+    try:
+        return datetime.fromisoformat(host['collected'])
+    except ValueError:
+        return datetime.min
+
+
+def _ip_key(host):
+    try:
+        return (0, tuple(int(x) for x in host['ip'].split('.')))
+    except ValueError:
+        return (1, ())
+
+
+def scan(paths, days=7, progress=lambda *a: None, cancel=lambda: False):
+    items = list(paths)
+    hosts = []
+    errors = []
+    done = 0
+    workers = min(4, max(1, os.cpu_count() or 2))
+    executor = ThreadPoolExecutor(max_workers=workers)
+    futures = {executor.submit(parse, p, days): p for p in items}
+    try:
+        for future in as_completed(futures):
+            path = futures[future]
+            try:
+                hosts.append(future.result())
+            except Exception as e:
+                errors.append({'source': str(path), 'error': str(e)})
+            done += 1
+            progress(done - 1, len(items), str(path))
+            if cancel():
+                break
+    finally:
+        executor.shutdown(wait=False, cancel_futures=True)
+    latest = {}
+    for h in hosts:
+        key = h['sn'] if h['sn'] != '未识别' else h['source']
+        if key not in latest or _time_key(h) > _time_key(latest[key]):
+            latest[key] = h
+    hosts = sorted(latest.values(), key=_ip_key)
+    return {'version': VERSION, 'hosts': hosts, 'errors': errors, 'packages': len(items),
+            'parsed': len(latest), 'snapshots': len(hosts), 'recent_days': days,
+            'cancelled': bool(cancel())}
+
+
+def export(result, directory):
+    out = Path(directory)
+    out.mkdir(parents=True, exist_ok=True)
+
+    def safe(v):
+        s = str(v)
+        return "'" + s if s.lstrip().startswith(('=', '+', '-', '@')) else s
+
+    with (out / '服务器巡检明细.csv').open('w', encoding='utf-8-sig', newline='') as f:
+        w = csv.writer(f)
+        w.writerow(['BMC地址', '型号', '服务器序列号', '厂商', '采集时间', '时间依据', '结论', 'CPU', '内存', '电源', '风扇', '存储', '检查事项', '来源'])
+        for h in result['hosts']:
+            w.writerow(map(safe, [h['ip'], h.get('model', ''), h['sn'], h.get('vendor', ''), h['collected'],
+                                  h.get('time_basis', ''), h['status']]
+                         + [h['components'].get(k, '未提供') for k in ('CPU', '内存', '电源', '风扇', '存储')]
+                         + ['；'.join(x['message'] for x in h['findings']), h['source']]))
+    with (out / '硬盘明细.csv').open('w', encoding='utf-8-sig', newline='') as f:
+        w = csv.writer(f)
+        w.writerow(['BMC地址', '型号', '服务器序列号', '控制器', '槽位', '型号', '容量', '硬盘序列号', '固件', '状态', '阵列', '通电小时', '剩余寿命'])
+        for h in result['hosts']:
+            for d in h['disks']:
+                w.writerow(map(safe, [h['ip'], h.get('model', ''), h['sn'], d.get('controller', '')]
+                             + [d.get(k, '未提供') for k in ('Device Name', 'Model', 'Capacity', 'Serial Number',
+                                                             'Firmware Version', 'Health Status', '阵列',
+                                                             'Power-On Hours', 'Remnant Media Wearout')]))
+
+    e = lambda v: html.escape(str(v))
+    counts = defaultdict(int)
+    for h in result['hosts']:
+        counts[h['status']] += 1
+    parts = ['<!doctype html><meta charset="utf-8"><title>服务器硬件巡检报告</title>',
+             '<style>body{font:14px Microsoft YaHei,sans-serif;margin:32px;color:#182634}'
+             'table{border-collapse:collapse;width:100%;margin:18px 0}'
+             'td,th{border:1px solid #ccd3da;padding:8px;text-align:left;overflow-wrap:anywhere}'
+             'th{background:#eef2f5}pre{white-space:pre-wrap;color:#455}h2{margin-top:32px}'
+             'details{margin:8px 0 18px}summary{cursor:pointer;color:#245}'
+             '.muted{color:#667}@media print{thead{display:table-header-group}tr{break-inside:avoid}}'
+             '</style><h1>服务器硬件巡检报告</h1>',
+             f'<p class="muted">生成时间 {datetime.now():%Y-%m-%d %H:%M}；设备 {len(result["hosts"])} 台；'
+             f'读取失败 {len(result["errors"])} 个包；结论对应日志采集时点；近期窗口 {result["recent_days"]} 天。</p>']
+    if result.get('cancelled'):
+        parts.append('<p>扫描已取消，本报告仅包含已完成部分。</p>')
+    parts.append('<h2>结论汇总</h2><table><thead><tr><th>结论</th><th>台数</th></tr></thead><tbody>')
+    for status in ('当前异常', '需复核', '数据缺项', '未见当前异常'):
+        parts.append(f'<tr><td>{status}</td><td>{counts.get(status, 0)}</td></tr>')
+    parts.append('</tbody></table>')
+    parts.append('<h2>设备清单</h2><table><thead><tr>'
+                 + ''.join('<th>' + v + '</th>' for v in ['BMC地址', '型号', '序列号', '采集时间', 'CPU', '内存', '电源', '风扇', '存储', '结论'])
+                 + '</tr></thead><tbody>')
+    for h in result['hosts']:
+        parts.append('<tr>' + ''.join('<td>' + e(v) + '</td>' for v in
+                                      [h['ip'], h.get('model', ''), h['sn'], h['collected']]
+                                      + [h['components'].get(k, '缺项') for k in ('CPU', '内存', '电源', '风扇', '存储')]
+                                      + [h['status']]) + '</tr>')
+    parts.append('</tbody></table><h2>检查事项及依据</h2>')
+    for h in result['hosts']:
+        if not h['findings'] and not h['history']:
+            continue
+        parts.append('<h3>' + e((h.get('model') + '  ' if h.get('model') else '') + h['ip'] + ' / ' + h['sn']) + '</h3>')
+        for item in h['findings']:
+            parts.append('<p>【' + e(item['level']) + '】' + e(item['message']) + '</p><pre>'
+                         + e(item['file'] + ':' + str(item['line']) + '\n' + item['evidence']) + '</pre>')
+        if h['history']:
+            parts.append('<details><summary>历史记录（' + str(len(h['history'])) + '）</summary>')
+            for item in h['history']:
+                parts.append('<p class="muted">' + e(item['message']) + '</p>')
+            parts.append('</details>')
+    parts.append('<h2>采集包来源</h2>')
+    for h in result['hosts']:
+        parts.append('<p>' + e(h['ip'] + ' ' + h['source']) + '</p>')
+    if result['errors']:
+        parts.append('<h2>未完成解析</h2><pre>' + e(json.dumps(result['errors'], ensure_ascii=False, indent=2)) + '</pre>')
+    (out / '硬件巡检报告.html').write_text(''.join(parts), encoding='utf-8')
+    (out / '分析结果.json').write_text(json.dumps({**result, 'hosts': [{k: v for k, v in h.items() if k != 'texts'} for h in result['hosts']]}, ensure_ascii=False, indent=2), encoding='utf-8')
+    return out / '硬件巡检报告.html'

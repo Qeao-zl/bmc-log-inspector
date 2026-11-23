@@ -1,0 +1,26 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# build output
+build/
+dist/
+_build/
+portable/
+*.spec
+
+# test and local artifacts
+_test_tmp/
+_cases_tmp/
+*.log
+*.zip
+*.tar.gz
+*.tgz
+
+# editor
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
