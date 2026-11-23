@@ -4,12 +4,27 @@
 [![Platform](https://img.shields.io/badge/Platform-Windows%2010%2F11-0078D4?logo=windows&logoColor=white)](#兼容性)
 [![License](https://img.shields.io/badge/License-MIT-green)](LICENSE)
 [![CI](https://github.com/Qeao-zl/bmc-log-inspector/actions/workflows/ci.yml/badge.svg)](https://github.com/Qeao-zl/bmc-log-inspector/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/Qeao-zl/bmc-log-inspector?display_name=tag)](https://github.com/Qeao-zl/bmc-log-inspector/releases/latest)
 
 服务器 BMC 离线日志巡检工具。读取 LogCollect 采集包，识别设备身份，检查 RAID、硬盘 SMART、内存 CE/UCE、电源、风扇和温度，输出可交付的 HTML/CSV 巡检结果。
 
 适用于无法登录操作系统、只能拿到带外日志的故障排查和定期巡检场景。
 
 > Offline BMC / LogCollect inspection for PowerLeader PR210K/PR210KI servers. No network access, no archive extraction to disk, line-level evidence for every finding.
+
+## 下载
+
+- 最新版本：[Releases](https://github.com/Qeao-zl/bmc-log-inspector/releases/latest)
+- v1.1.0 便携版：[ServerLogInspector_v1.1_portable.zip](https://github.com/Qeao-zl/bmc-log-inspector/releases/download/v1.1.0/ServerLogInspector_v1.1_portable.zip)
+
+下载后校验：
+
+```powershell
+Get-FileHash .\ServerLogInspector_v1.1_portable.zip -Algorithm SHA256
+# 711E73D873800E1213836BCD4B3BF4C5E02BDA6AA0924A84BD591EBB9C0B6C22
+```
+
+便携版解压即用，无需安装 Python；单文件版构建说明见[构建](#构建)。
 
 ## 功能
 
