@@ -3,6 +3,7 @@
 [![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![Platform](https://img.shields.io/badge/Platform-Windows%2010%2F11-0078D4?logo=windows&logoColor=white)](#兼容性)
 [![License](https://img.shields.io/badge/License-MIT-green)](LICENSE)
+[![CI](https://github.com/Qeao-zl/bmc-log-inspector/actions/workflows/ci.yml/badge.svg)](https://github.com/Qeao-zl/bmc-log-inspector/actions/workflows/ci.yml)
 
 服务器 BMC 离线日志巡检工具。读取 LogCollect 采集包，识别设备身份，检查 RAID、硬盘 SMART、内存 CE/UCE、电源、风扇和温度，输出可交付的 HTML/CSV 巡检结果。
 
@@ -193,6 +194,10 @@ python -m PyInstaller --noconfirm --clean --onefile --windowed --name ServerLogI
 - 工具仅在本机读取文件，不联网、不上传、不修改服务器。
 - 日志中的命令不会被解析执行；压缩包不会被整体解压到磁盘。
 - 导出的 CSV/JSON 包含 BMC 地址、服务器序列号和硬盘序列号，请按内部数据要求保管，不要连同真实采集包提交到公开仓库。
+
+## 贡献
+
+欢迎提交 Issue 和 PR，要求见 [CONTRIBUTING.md](CONTRIBUTING.md)。请勿在 Issue 或 PR 中上传真实客户日志、BMC 地址和序列号。
 
 ## 许可
 
