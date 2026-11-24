@@ -1,8 +1,26 @@
 [
-  {"name":"内存不可纠正错误","pattern":"uncorrect(?:able)? error"},
-  {"name":"内存可纠正错误超阈值","pattern":"correctable error rate exceeded"},
-  {"name":"内存故障预测","pattern":"prediction result of the Memory\\("},
-  {"name":"电压越限记录","pattern":"(?:voltage|Volt).*?(?:out of range|exceed|threshold)"},
-  {"name":"RAID或硬盘故障记录","pattern":"RAID controller.*(?:failure|communication loss)|Physical drive.*(?:FAILED|FOREIGN|DEGRADED|UNCONFIGURED BAD)|smart attribute error"},
-  {"name":"硬件告警记录待复核","pattern":"\\[(?:Minor|Major|Critical) Warning\\]|\\b(?:ERROR|CRITICAL|FATAL)\\b"}
+  {
+    "name": "内存不可纠正错误",
+    "pattern": "uncorrect(?:able)? error"
+  },
+  {
+    "name": "内存可纠正错误超阈值",
+    "pattern": "correctable error rate exceeded"
+  },
+  {
+    "name": "内存故障预测",
+    "pattern": "prediction result of the Memory\\("
+  },
+  {
+    "name": "电压越限记录",
+    "pattern": "(?:voltage|Volt).*?(?:out of range|exceed|threshold)"
+  },
+  {
+    "name": "RAID或硬盘故障记录",
+    "pattern": "RAID controller.*(?:failure|communication loss)|Physical drive.*(?:FAILED|FOREIGN|DEGRADED|UNCONFIGURED BAD)|smart attribute error"
+  },
+  {
+    "name": "硬件告警记录",
+    "pattern": "\\[(?:Minor|Major|Critical) Warning\\]|\\b(?:ERROR|CRITICAL|FATAL)\\b"
+  }
 ]

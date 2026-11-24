@@ -15,13 +15,13 @@
 ## 下载
 
 - 最新版本：[Releases](https://github.com/Qeao-zl/bmc-log-inspector/releases/latest)
-- v1.1.0 便携版：[ServerLogInspector_v1.1_portable.zip](https://github.com/Qeao-zl/bmc-log-inspector/releases/download/v1.1.0/ServerLogInspector_v1.1_portable.zip)
+- v1.3.1 便携版：[ServerLogInspector_v1.3.1_portable.zip](https://github.com/Qeao-zl/bmc-log-inspector/releases/download/v1.3.1/ServerLogInspector_v1.3.1_portable.zip)
 
 下载后校验：
 
 ```powershell
-Get-FileHash .\ServerLogInspector_v1.1_portable.zip -Algorithm SHA256
-# 711E73D873800E1213836BCD4B3BF4C5E02BDA6AA0924A84BD591EBB9C0B6C22
+Get-FileHash .\ServerLogInspector_v1.3.1_portable.zip -Algorithm SHA256
+# 4fc4ec2fb630b8159aedd170f360077f9e9f8a87765352c5ec77e30da741183c
 ```
 
 便携版解压即用，无需安装 Python；单文件版构建说明见[构建](#构建)。
@@ -32,7 +32,7 @@ Get-FileHash .\ServerLogInspector_v1.1_portable.zip -Algorithm SHA256
 - **硬件状态**：活动告警、传感器、CPU、内存、RAID 控制器/逻辑盘/物理盘、电源、风扇。
 - **硬盘健康**：RAID 物理盘状态、介质错误计数、SMART 重映射/不可纠正/待定扇区/CRC、累计通电时间。
 - **内存错误**：可纠正错误（CE）超阈值、不可纠正错误（UCE）、BMC 内存故障预测。
-- **事件复核**：维护日志按规则归类，区分近期事件与历史记录，明确恢复记录不计为故障。
+- **事件分类**：维护日志按规则归类，区分近期事件与历史记录，明确恢复记录不计为故障。
 - **报告导出**：HTML 巡检报告、服务器明细 CSV、硬盘明细 CSV、结构化 JSON，每条结论附文件名和行号。
 - **批量处理**：目录递归扫描，按序列号保留最新采集，进度可见、可随时停止。
 - **完全离线**：不连接 BMC、不上传日志、不执行日志中的命令；单个日志文件 64 MB、单个采集包解压总量 2 GB 上限。
@@ -41,11 +41,12 @@ Get-FileHash .\ServerLogInspector_v1.1_portable.zip -Algorithm SHA256
 
 ### 使用发布包（Windows）
 
-1. 从 Releases 下载 `ServerLogInspector_v1.1_portable.zip`（或按[构建](#构建)自行打包）。
+1. 从 Releases 下载 `ServerLogInspector_v1.3.1_portable.zip`（或按[构建](#构建)自行打包）。
 2. 解压后运行 `ServerLogInspector\ServerLogInspector.exe`，无需安装 Python，无需管理员权限。
 3. 选择包含 `LogCollect_*` 文件夹的目录，或直接多选采集包。
-4. 在列表中按 IP、序列号、型号搜索，按结论筛选；点击设备查看检查项、硬盘、历史记录和原始日志。
-5. 点击“导出报告与Excel明细”，选择输出目录。
+4. 左侧列表固定可见，默认先显示故障或警告设备。可点击列表、使用右侧服务器下拉框或上一台／下一台切换；支持搜索IP、序列号和型号。
+5. 顶部数量是全批次统计，点击可筛选；右侧结论仅对应当前服务器，具体问题优先显示。
+6. 点击“导出巡检报告”，选择输出目录。
 
 ### 从源码运行
 
@@ -116,10 +117,12 @@ CSV 使用 UTF-8 BOM，Excel 可直接打开。导出始终包含全部已解析
 
 | 结论 | 含义 |
 |---|---|
-| 当前异常 | 存在活动告警，或控制器、逻辑盘、物理盘、传感器当前状态异常 |
-| 需复核 | 近期窗口内有告警记录，或历史记录中存在内存不可纠正错误 |
-| 数据缺项 | 关键数据缺失、N/A，或采集时设备关机，不能当作健康 |
+| 确定故障（红色） | 当前快照明确报告 Failed、Fault、Offline 等故障状态；不等于已定位需更换部件 |
+| 警告（黄色） | 当前警告、越限或近期错误记录；近期记录不等于未恢复的活动故障 |
+| 数据缺项（灰色） | 关键数据缺失、N/A，或采集时设备关机，不能当作健康 |
 | 未见当前异常 | 已识别项目未发现当前异常 |
+
+历史UCE记录单独保留，不自动升级成当前故障。BMC活动告警快照与近期日志记录分开展示。
 
 近期窗口默认 7 天（采集前 7 天，不是打开软件当天），可在界面调整为 1–365 天。
 
@@ -134,7 +137,7 @@ CSV 使用 UTF-8 BOM，Excel 可直接打开。导出始终包含全部已解析
   {"name": "内存故障预测", "pattern": "prediction result of the Memory\\("},
   {"name": "电压越限记录", "pattern": "(?:voltage|Volt).*?(?:out of range|exceed|threshold)"},
   {"name": "RAID或硬盘故障记录", "pattern": "RAID controller.*(?:failure|communication loss)|Physical drive.*(?:FAILED|FOREIGN|DEGRADED|UNCONFIGURED BAD)|smart attribute error"},
-  {"name": "硬件告警记录待复核", "pattern": "\\[(?:Minor|Major|Critical) Warning\\]|\\b(?:ERROR|CRITICAL|FATAL)\\b"}
+  {"name": "硬件告警记录", "pattern": "\\[(?:Minor|Major|Critical) Warning\\]|\\b(?:ERROR|CRITICAL|FATAL)\\b"}
 ]
 ```
 
@@ -150,6 +153,8 @@ python app.py --scan X:\LogCollect --out X:\巡检结果 --days 7
 `--scan` 支持目录或单个采集包；`--out` 为导出目录；`--days` 为近期窗口天数。退出码：0 表示全部解析完成，1 表示存在失败采集包。
 
 ## 构建
+
+安装构建依赖后，运行 `python build_portable.py` 可生成包含配置、说明和许可证的便携ZIP。
 
 便携版（推荐，启动不需要解压临时文件）：
 
@@ -181,10 +186,12 @@ python -m PyInstaller --noconfirm --clean --onefile --windowed --name ServerLogI
 
 ## 验证
 
-- 15 项单元测试覆盖身份识别、时间换算、告警分类、RAID0、路径穿越、导出转义、重复采集去重。
-- 在 76 台真实 LogCollect 采集包上回归：76/76 台 BMC 地址取自 BMC 网口配置，序列号取自 FRU，与采集目录记录一致，解析失败 0。
+- 19 项单元测试覆盖身份识别、时间换算、告警分类、RAID0、路径穿越、导出转义、重复采集去重。
+- v1.1.0 曾在 76 台真实 LogCollect 采集包上回归：76/76 台 BMC 地址取自 BMC 网口配置，序列号取自 FRU，与采集目录记录一致，解析失败 0。
 - 采集包改名并移出 IP 目录后，仍能正确识别 BMC 地址、序列号和型号。
-- 测试数据不随仓库分发。
+- v1.3.1 在5台真实采集包上验证逐台切换、默认选择告警主机、告警与详情一致性、窗口缩放和空结果清理。
+- `python smoke_ui.py` 使用合成设备验证上述交互，不依赖真实日志。
+- 真实测试数据不随仓库分发。
 
 验证细节见 [docs/VERIFICATION.md](docs/VERIFICATION.md)。
 
@@ -193,6 +200,7 @@ python -m PyInstaller --noconfirm --clean --onefile --windowed --name ServerLogI
 ```text
 .
 ├── app.py                  # Tk 界面与命令行入口
+├── view.py                 # 界面布局和样式
 ├── core.py                 # 采集包解析、检查、导出
 ├── test_core.py            # 单元测试
 ├── smoke_ui.py             # 界面冒烟脚本
