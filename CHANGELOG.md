@@ -1,3 +1,9 @@
+## v1.4.6
+
+- 新增P6220 AMI/LCOC解析，支持.gz及无扩展名TAR。
+- 按传感器快照区分ECC、电源输入、硬件故障和历史恢复。
+- FRU序列号去重；CPU内存缓存清单及存储覆盖缺项提示。
+
 # Changelog
 
 All notable changes to this project are documented in this file.

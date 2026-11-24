@@ -16,7 +16,7 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
       - name: Compile
-        run: python -m py_compile app.py core.py view.py test_core.py smoke_ui.py build_portable.py
+        run: python -m py_compile app.py core.py lcoc.py view.py test_core.py test_lcoc.py smoke_ui.py build_portable.py
       - name: Unit tests
         run: python -m unittest -v
       - name: UI regression with synthetic devices
