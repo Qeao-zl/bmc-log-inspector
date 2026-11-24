@@ -12,19 +12,26 @@
 
 > Offline BMC / LogCollect inspection for PowerLeader PR210K/PR210KI servers. No network access, no archive extraction to disk, line-level evidence for every finding.
 
+## 当前使用情况
+
+- 便携包完整解压后直接双击 `ServerLogInspector.exe`，无需安装Python。保留同目录 `_internal` 文件夹，不要只复制EXE。
+- 已有用户反馈：导出到C盘桌面时报 `WinError 5 拒绝访问`，改选其他盘的可写目录可正常导出。该错误表示目标目录写入被拒绝，不能据此判断整个C盘不受支持；具体权限或安全软件拦截原因尚未在该目录确认。
+- 遇到该提示，重新点击“导出报告”，改选有写入权限的目录，例如 `D:\巡检报告`。失败时若生成了部分文件，不要作为完整报告使用。无需关闭安全防护，程序不要求管理员权限。
+- 软件包同时附带 `README.txt`（记事本直接查看）和本README。当前程序仍未签名，签名申请尚未确认提交成功。
+
 ## 下载
 
 - 最新版本：[Releases](https://github.com/Qeao-zl/bmc-log-inspector/releases/latest)
-- v1.4.3 便携版：[ServerLogInspector_v1.4.3_portable.zip](https://github.com/Qeao-zl/bmc-log-inspector/releases/download/v1.4.3/ServerLogInspector_v1.4.3_portable.zip)
+- v1.4.4 便携版：[ServerLogInspector_v1.4.4_portable.zip](https://github.com/Qeao-zl/bmc-log-inspector/releases/download/v1.4.4/ServerLogInspector_v1.4.4_portable.zip)
 
 下载后校验：
 
 ```powershell
-Get-FileHash .\ServerLogInspector_v1.4.3_portable.zip -Algorithm SHA256
+Get-FileHash .\ServerLogInspector_v1.4.4_portable.zip -Algorithm SHA256
 # 与同版本发布页的 SHA256SUMS.txt 核对
 ```
 
-v1.4.0 如出现 `bad ipady value "-4"` 启动错误，请完整解压 v1.4.3 到新目录，勿混用旧版 EXE 和 `_internal`。
+v1.4.0 如出现 `bad ipady value "-4"` 启动错误，请完整解压 v1.4.4 到新目录，勿混用旧版 EXE 和 `_internal`。
 
 便携版解压即用，无需安装 Python；单文件版构建说明见[构建](#构建)。
 
@@ -50,7 +57,7 @@ v1.4.0 如出现 `bad ipady value "-4"` 启动错误，请完整解压 v1.4.3 �
 
 ### 使用发布包（Windows）
 
-1. 从 Releases 下载 `ServerLogInspector_v1.4.3_portable.zip`（或按[构建](#构建)自行打包）。
+1. 从 Releases 下载 `ServerLogInspector_v1.4.4_portable.zip`（或按[构建](#构建)自行打包）。
 2. 解压后运行 `ServerLogInspector\ServerLogInspector.exe`，无需安装 Python，无需管理员权限。
 3. 选择包含 `LogCollect_*` 文件夹的目录，或直接多选采集包。
 4. 左侧列表固定可见，默认先显示故障或警告设备。可点击列表、使用右侧服务器下拉框或上一台／下一台切换；支持搜索IP、序列号和型号。

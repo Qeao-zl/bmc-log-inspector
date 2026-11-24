@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented in this file.
 
+## [1.4.4] - 2026-11-24
+
+- 导出权限不足时明确提示更换可写目录，并提示部分输出不能当作完整报告。
+- 记录桌面目录WinError 5的用户反馈；不将其描述为整个C盘不支持。
+- 便携包增加记事本可直接查看的README.txt，保留README.md及完整运行库。
+
 ## [1.4.3] - 2026-11-24
 
 - 将进度区移至顶部统计栏下方，整行显示，避免底部进度不明显。

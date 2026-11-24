@@ -36,7 +36,7 @@ def main():
     if hashes() != before:
         raise RuntimeError('Source changed during build; discard output and rebuild')
     package = root / 'dist' / 'ServerLogInspector'
-    for name in ('alarm_rules.json', 'README.md', 'LICENSE'):
+    for name in ('alarm_rules.json', 'README.md', 'README.txt', 'LICENSE'):
         shutil.copyfile(root / name, package / name)
     licenses = package / 'licenses'
     licenses.mkdir(exist_ok=True)
