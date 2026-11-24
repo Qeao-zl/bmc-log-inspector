@@ -151,6 +151,8 @@ class App(tk.Tk):
         try:
             target=export(self.result,Path(p)/('巡检结果_'+datetime.now().strftime('%Y%m%d_%H%M%S')))
             webbrowser.open(target.as_uri());messagebox.showinfo('导出完成','已导出全部服务器，包含HTML报告、CSV明细和JSON。\n'+str(target.parent))
+        except PermissionError as e:
+            messagebox.showerror('导出位置无法写入','系统拒绝写入所选目录。请重新点击“导出报告”，选择有写入权限的文件夹，例如D盘或其他数据盘。\n\n桌面等受保护目录可能受到权限或安全软件限制，不代表整个C盘不能导出。无需修改日志或关闭系统安全防护。\n\n本次导出未完成；目标目录如已生成部分文件，请勿作为完整报告使用。\n\n详细信息：'+str(e))
         except Exception as e:messagebox.showerror('导出失败',str(e))
     def close(self):self.stop.set();self.destroy()
 
