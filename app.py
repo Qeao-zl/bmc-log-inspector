@@ -18,7 +18,7 @@ class App(tk.Tk):
         p=filedialog.askdirectory(title='选择日志目录')
         if p:self.start(p,True)
     def files(self):
-        p=filedialog.askopenfilenames(title='选择服务器采集包',filetypes=[('采集包','*.zip *.gz *.tgz *.tar'),('全部文件','*.*')])
+        p=filedialog.askopenfilenames(title='选择服务器采集包',filetypes=[('采集包','*.zip *.gz *.tgz *.tar *.7z *.sds *.tzz *.ahs'),('全部文件','*.*')])
         if p:self.start(list(p),False)
     def start(self,paths,isfolder):
         if self.busy:return
@@ -31,7 +31,7 @@ class App(tk.Tk):
         def run():
             try:
                 ps=discover(paths) if isfolder else paths
-                if not ps:raise ValueError('未找到Datacollect采集包，请选择采集目录，或用“选择采集包”直接打开文件。')
+                if not ps:raise ValueError('未找到支持识别的服务器日志文件，请选择采集目录，或用“选择采集包”直接打开文件。')
                 self.q.put(('found',len(ps)))
                 self.q.put(('done',scan(ps,days,lambda i,n,p:self.q.put(('progress',i,n,p)),self.stop.is_set)))
             except Exception as e:self.q.put(('error',str(e)))

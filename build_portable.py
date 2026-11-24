@@ -14,7 +14,7 @@ import re
 def main():
     root = Path(__file__).resolve().parent
     version = re.search(r"^VERSION = '([^']+)'", (root / 'core.py').read_text(encoding='utf8'), re.M)[1]
-    sources = ('app.py', 'core.py', 'lcoc.py', 'view.py', 'smoke_ui.py', 'alarm_rules.json')
+    sources = ('app.py', 'core.py', 'lcoc.py', 'hdm.py', 'view.py', 'smoke_ui.py', 'alarm_rules.json')
     hashes = lambda: {name: hashlib.sha256((root / name).read_bytes()).hexdigest() for name in sources}
     before = hashes()
     with tempfile.TemporaryDirectory(prefix='inspector-build-') as work:
@@ -40,6 +40,13 @@ def main():
         shutil.copyfile(root / name, package / name)
     licenses = package / 'licenses'
     licenses.mkdir(exist_ok=True)
+    from importlib.metadata import distributions
+    for dist in distributions():
+        if dist.metadata.get('Name','').lower() not in {'py7zr','texttable','pycryptodomex','brotli','backports.zstd','pyppmd','pybcj','multivolumefile','inflate64','psutil'}:continue
+        for entry in dist.files or []:
+            if any(word in entry.name.lower() for word in ('license','copying','notice')) and '.dist-info' in str(entry):
+                source=dist.locate_file(entry)
+                if source.is_file():shutil.copyfile(source,licenses/(dist.metadata['Name']+'-'+entry.name))
     runtime = Path(sys.base_prefix)
     for source, name in [(runtime / 'LICENSE.txt', 'Python-LICENSE.txt'),
                          (runtime / 'tcl/tcl8.6/license.terms', 'Tcl-license.terms'),
