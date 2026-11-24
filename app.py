@@ -3,7 +3,7 @@ from pathlib import Path
 import tkinter as tk
 from tkinter import ttk,filedialog,messagebox
 from tkinter.scrolledtext import ScrolledText
-from core import scan,discover,export,VERSION
+from core import scan,discover,export,VERSION,hardware_details
 
 class App(tk.Tk):
     def __init__(self):
@@ -76,14 +76,14 @@ class App(tk.Tk):
             h=self.result['hosts'][i]
             if self.query.get().lower() not in (h['ip']+' '+h['sn']+' '+h.get('model','')+' '+h.get('vendor','')).lower():continue
             if self.filter.get() not in ('全部',h['status']):continue
-            self.tree.insert('', 'end',iid=str(i),values=[h['ip'],h['status'],h.get('problem_summary','')],tags=(h['status'],))
+            self.tree.insert('', 'end',iid=str(i),values=[h['ip'],h['sn'],h['status'],h.get('problem_summary','')],tags=(h['status'],))
         visible=self.tree.get_children()
         self.visible_count.set(str(len(visible))+' / '+str(len(self.result['hosts']))+' 台')
         if not visible:
             self.empty.configure(text='没有符合条件的设备\n\n调整搜索词或状态筛选');self.empty.place(relx=.5,rely=.4,anchor='center')
             self.selected=None;self.host_choice.set('');self.device_heading.configure(text='没有符合条件的设备',background='#EDF1F5',foreground='#233247')
             self.identity.set('未选择设备');self.alert_count.set('没有符合条件的设备');self.alert_tree.delete(*self.alert_tree.get_children())
-            for widget in (self.summary,self.info,self.disk,self.past,self.raw):self.put(widget,'没有符合条件的设备。')
+            for widget in (self.summary,self.info,self.disk,self.cpu,self.memory,self.past,self.raw):self.put(widget,'没有符合条件的设备。')
             self.rawname.set('');self.rawchoose['values']=[]
         else:
             selected_id=next((str(i) for i,h in enumerate(self.result['hosts']) if h is self.selected and str(i) in visible),visible[0])
@@ -124,6 +124,8 @@ class App(tk.Tk):
         else:self.put(self.summary,issue)
         self.put(self.past,describe(h['history']) or '未识别到需展示的历史记录。')
         self.put(self.disk,'\n\n'.join('\n'.join(f'{k}：{d.get(k,"未提供")}' for k in ['controller','Device Name','Model','Capacity','Serial Number','Firmware Version','Health Status','Firmware State','阵列','Power-On Hours','Remnant Media Wearout','Media Error Count','Prefail Error Count']) for d in h['disks']) or '未取得物理盘清单。')
+        self.put(self.cpu,hardware_details(h['texts'],'cpu_info'))
+        self.put(self.memory,hardware_details(h['texts'],'mem_info'))
         names=sorted(h['texts']);self.rawchoose['values']=names;self.rawname.set(names[0] if names else '');self.showraw()
     def show_finding(self,event=None):
         if not self.selected:return
