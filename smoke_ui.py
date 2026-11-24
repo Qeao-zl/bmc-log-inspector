@@ -1,10 +1,12 @@
 """Synthetic UI regression; no customer logs or desktop screenshots."""
-from app import App
 from core import classify
 
 
-def run():
-    app = App()
+def run(app_factory=None):
+    if app_factory is None:
+        from app import App
+        app_factory = App
+    app = app_factory()
     hosts = []
     for number, level, message in [(10, None, ''), (11, '近期', 'DIMM120 可纠正错误超阈值'), (12, '当前', 'Disk0 FAILED')]:
         host = dict(ip=f'192.0.2.{number}', sn=f'DEMO-{number}', model='Demo', vendor='Demo',
@@ -19,16 +21,19 @@ def run():
         app.result = {'hosts': hosts, 'errors': []}
         app.refresh(); app.update()
         assert app.selected is hosts[2]
+        assert len(app.alert_tree.get_children()) == 1
+        app.alert_tree.selection_set('0'); app.show_finding(); app.update()
+        assert 'Disk0 FAILED' in app.summary.get('1.0', 'end')
         for size in ('1080x700', '1440x900', '1600x900', '1080x700'):
             app.geometry(size); app.update()
-            assert app.list_panel.winfo_width() >= 360
-            assert app.detail_panel.winfo_width() >= 400
+            assert app.list_panel.winfo_width() >= 300
+            assert app.detail_panel.winfo_width() >= 560
             assert app.tree.winfo_ismapped()
         for index, host in enumerate(hosts):
             app.host_picker.current(index); app.choose_host(); app.update()
             assert app.selected is host
             assert host['ip'] in app.device_heading.cget('text')
-            assert host['sn'] in app.summary.get('1.0', 'end')
+            assert host['sn'] in app.info.get('1.0', 'end') and host['sn'] in app.identity.get()
         app.set_filter('警告'); app.update()
         assert len(app.tree.get_children()) == 1 and app.selected is hosts[1]
         assert '未见当前异常' not in app.summary.get('1.0', 'end')

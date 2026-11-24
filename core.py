@@ -6,7 +6,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta
 from functools import lru_cache
 
-VERSION = '1.3.1'
+VERSION = '1.4.1'
 TARGETS = {'current_event.txt', 'sensor_info.txt', 'fdm_output', 'maintenance_log',
            'RAID_Controller_Info.txt', 'SMARTAttribute', 'cpu_info', 'mem_info',
            'fan_info.txt', 'psu_info.txt', 'dump_log', 'time_zone.txt', 'SAS_Log',

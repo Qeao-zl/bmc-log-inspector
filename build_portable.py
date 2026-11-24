@@ -5,14 +5,28 @@ import shutil
 import subprocess
 import sys
 import zipfile
-from core import VERSION
+import tempfile
+import json
+import os
+import re
 
 
 def main():
     root = Path(__file__).resolve().parent
-    subprocess.run([sys.executable, '-m', 'unittest', '-v'], cwd=root, check=True)
-    subprocess.run([sys.executable, '-m', 'PyInstaller', '--noconfirm', '--clean', '--onedir',
-                    '--windowed', '--name', 'ServerLogInspector', 'app.py'], cwd=root, check=True)
+    version = re.search(r"^VERSION = '([^']+)'", (root / 'core.py').read_text(encoding='utf8'), re.M)[1]
+    sources = ('app.py', 'core.py', 'view.py', 'smoke_ui.py', 'alarm_rules.json')
+    hashes = lambda: {name: hashlib.sha256((root / name).read_bytes()).hexdigest() for name in sources}
+    before = hashes()
+    with tempfile.TemporaryDirectory(prefix='inspector-build-') as work:
+        # New analysis and Python bytecode directories on every build. Never share in-progress caches.
+        env = {**os.environ, 'PYTHONPYCACHEPREFIX': str(Path(work) / 'pycache')}
+        subprocess.run([sys.executable, '-m', 'unittest', '-v'], cwd=root, env=env, check=True)
+        subprocess.run([sys.executable, 'smoke_ui.py'], cwd=root, env=env, check=True)
+        subprocess.run([sys.executable, '-m', 'PyInstaller', '--noconfirm', '--clean', '--onedir',
+                        '--windowed', '--name', 'ServerLogInspector', '--workpath', str(Path(work) / 'analysis'),
+                        '--specpath', work, str(root / 'app.py')], cwd=root, env=env, check=True)
+    if hashes() != before:
+        raise RuntimeError('Source changed during build; discard output and rebuild')
     package = root / 'dist' / 'ServerLogInspector'
     for name in ('alarm_rules.json', 'README.md', 'LICENSE'):
         shutil.copyfile(root / name, package / name)
@@ -24,11 +38,23 @@ def main():
                          (runtime / 'tcl/tk8.6/license.terms', 'Tk-license.terms')]:
         if source.exists():
             shutil.copyfile(source, licenses / name)
-    archive = root / 'dist' / f'ServerLogInspector_v{VERSION}_portable.zip'
+    (package / 'BUILD_INFO.json').write_text(json.dumps({'version': version, 'source_sha256': before}, indent=2), encoding='utf8')
+    archive = root / 'dist' / f'ServerLogInspector_v{version}_portable.zip'
     with zipfile.ZipFile(archive, 'w', zipfile.ZIP_DEFLATED) as z:
         for path in sorted(package.rglob('*')):
             if path.is_file():
                 z.write(path, path.relative_to(package.parent))
+    # Verify the EXE from the final ZIP, not only the source UI or --scan code path.
+    with tempfile.TemporaryDirectory(prefix='inspector-release-test-') as work:
+        with zipfile.ZipFile(archive) as z:
+            z.extractall(work)
+        report = Path(work) / 'ui-result.json'
+        executable = Path(work) / 'ServerLogInspector' / 'ServerLogInspector.exe'
+        subprocess.run([str(executable), '--self-test-ui', str(report)], cwd=work, check=True, timeout=90)
+        result = json.loads(report.read_text(encoding='utf8'))
+        if result != {'version': version, 'gui': 'passed', 'selection': 'passed', 'layout': 'passed', 'alerts': 'passed'}:
+            raise RuntimeError('Packaged UI validation failed: '+str(result))
+        (root / 'dist' / f'ui-smoke-{version}.json').write_text(json.dumps(result, indent=2), encoding='utf8')
     digest = hashlib.sha256(archive.read_bytes()).hexdigest()
     (root / 'dist' / 'SHA256SUMS.txt').write_text(f'{digest}  {archive.name}\n', encoding='ascii')
     print(archive)
