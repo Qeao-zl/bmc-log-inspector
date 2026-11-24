@@ -45,7 +45,18 @@ def run(app_factory=None):
         app.set_filter('全部'); app.update()
         assert len(app.tree.get_children()) == 3
         assert app.tree.tag_configure('警告')['background'] == '#FEF08A'
-        assert app.tree.tag_configure('确定故障')['background'] == '#FECACA'
+        assert app.tree.tag_configure('故障')['background'] == '#FECACA'
+        import time
+        app.busy=True;app.started_at=time.monotonic();app.completed=0;app.total=0
+        app.progress.configure(mode='indeterminate');app.progress.start(35)
+        app.q.put(('found',4));app.q.put(('progress',1,4,'demo.zip'));app.poll();app.update()
+        assert app.progress.winfo_ismapped() and app.progress.winfo_height() >= 18
+        assert app.progress.winfo_rooty() < app.tree.winfo_rooty()
+        assert app.completed == 2 and float(app.progress['value']) == 2
+        assert '50%' in app.progress_text.get() and '2/4' in app.progress_text.get()
+        app.q.put(('done',{'hosts':hosts,'errors':[],'cancelled':True}));app.poll();app.update()
+        assert not app.busy and float(app.progress['value']) == 2
+        assert '已停止' in app.progress_text.get()
     finally:
         for timer in app.tk.call('after', 'info'):
             app.after_cancel(timer)

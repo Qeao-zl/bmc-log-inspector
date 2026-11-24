@@ -6,7 +6,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta
 from functools import lru_cache
 
-VERSION = '1.4.1'
+VERSION = '1.4.3'
 TARGETS = {'current_event.txt', 'sensor_info.txt', 'fdm_output', 'maintenance_log',
            'RAID_Controller_Info.txt', 'SMARTAttribute', 'cpu_info', 'mem_info',
            'fan_info.txt', 'psu_info.txt', 'dump_log', 'time_zone.txt', 'SAS_Log',
@@ -428,12 +428,12 @@ def classify(h):
         explicit = re.search(r'\b(?:failed|failure|fault|offline|unconfigured bad|uncorrectable)\b|硬件故障', proof, re.I)
         cleared = re.search(r'\b(?:recovered|deasserted|cleared|no fault|no failure)\b', proof, re.I)
         if item['level'] == '当前' and explicit and not cleared:
-            item['severity'] = '确定故障'
+            item['severity'] = '故障'
         if item['component'] == '活动告警':
             item['message'] = '活动告警：' + item.get('evidence', '').strip()
     levels = {x['severity'] for x in h['findings']}
-    h['status'] = next((s for s in ('确定故障', '警告', '数据缺项') if s in levels), '未见当前异常')
-    priority = {'确定故障': 0, '警告': 1, '数据缺项': 2}
+    h['status'] = next((s for s in ('故障', '警告', '数据缺项') if s in levels), '未见当前异常')
+    priority = {'故障': 0, '警告': 1, '数据缺项': 2}
     h['findings'].sort(key=lambda x: priority[x['severity']])
     h['problem_summary'] = '；'.join(dict.fromkeys(x['message'] for x in h['findings'])) or '未见当前异常'
 
@@ -574,14 +574,14 @@ def export(result, directory):
     if result.get('cancelled'):
         parts.append('<p>扫描已取消，本报告仅包含已完成部分。</p>')
     parts.append('<h2>结论汇总</h2><table><thead><tr><th>结论</th><th>台数</th></tr></thead><tbody>')
-    for status in ('确定故障', '警告', '数据缺项', '未见当前异常'):
+    for status in ('故障', '警告', '数据缺项', '未见当前异常'):
         parts.append(f'<tr><td>{status}</td><td>{counts.get(status, 0)}</td></tr>')
     parts.append('</tbody></table>')
     parts.append('<h2>设备清单</h2><table><thead><tr>'
                  + ''.join('<th>' + v + '</th>' for v in ['BMC地址', '型号', '序列号', '采集时间', 'CPU', '内存', '电源', '风扇', '存储', '结论','具体问题'])
                  + '</tr></thead><tbody>')
     for h in result['hosts']:
-        row_class={'确定故障':'fault','警告':'warning','数据缺项':'missing'}.get(h['status'],'')
+        row_class={'故障':'fault','警告':'warning','数据缺项':'missing'}.get(h['status'],'')
         parts.append('<tr class="'+row_class+'">' + ''.join('<td>' + e(v) + '</td>' for v in
                                       [h['ip'], h.get('model', ''), h['sn'], h['collected']]
                                       + [h['components'].get(k, '缺项') for k in ('CPU', '内存', '电源', '风扇', '存储')]
@@ -592,7 +592,7 @@ def export(result, directory):
             continue
         parts.append('<h3>' + e((h.get('model') + '  ' if h.get('model') else '') + h['ip'] + ' / ' + h['sn']) + '</h3>')
         for item in h['findings']:
-            cls={'确定故障':'fault','警告':'warning','数据缺项':'missing'}.get(item.get('severity'),'')
+            cls={'故障':'fault','警告':'warning','数据缺项':'missing'}.get(item.get('severity'),'')
             parts.append('<p class="'+cls+'">【' + e(item.get('severity',item['level'])) + ' / '+e(item['level'])+'】' + e(item['message']) + '</p><pre>'
                          + e(item['file'] + ':' + str(item['line']) + '\n' + item['evidence']) + '</pre>')
         if h['history']:

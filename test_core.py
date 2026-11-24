@@ -152,7 +152,7 @@ class ParserTests(unittest.TestCase):
 
     def test_confirmed_disk_failure_red(self):
         h=parse(self.package({'RAID_Controller_Info.txt':'RAID Controller #0 Information\nController Name : Test\nController Health : Normal\nPhysical Drives Information\nID : 0\nDevice Name : Disk0\nHealth Status : Failed\nFirmware State : FAILED'}))
-        self.assertEqual(h['status'],'确定故障')
+        self.assertEqual(h['status'],'故障')
         self.assertIn('Disk0',h['problem_summary'])
 
     def test_ce_yellow_not_failure(self):

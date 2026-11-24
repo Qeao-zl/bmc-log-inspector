@@ -22,9 +22,17 @@ def main():
         env = {**os.environ, 'PYTHONPYCACHEPREFIX': str(Path(work) / 'pycache')}
         subprocess.run([sys.executable, '-m', 'unittest', '-v'], cwd=root, env=env, check=True)
         subprocess.run([sys.executable, 'smoke_ui.py'], cwd=root, env=env, check=True)
+        from PyInstaller.utils.win32.versioninfo import VSVersionInfo, FixedFileInfo, StringFileInfo, StringTable, StringStruct, VarFileInfo, VarStruct
+        numbers=tuple(int(n) for n in version.split('.'))+(0,)
+        metadata=VSVersionInfo(ffi=FixedFileInfo(filevers=numbers,prodvers=numbers,OS=0x40004,fileType=1),kids=[
+            StringFileInfo([StringTable('040904B0',[StringStruct(k,v) for k,v in {
+                'ProductName':'bmc-log-inspector','FileDescription':'Server Log Inspector',
+                'FileVersion':version,'ProductVersion':version,'OriginalFilename':'ServerLogInspector.exe'
+            }.items()])]),VarFileInfo([VarStruct('Translation',[1033,1200])])])
+        version_file=Path(work)/'version.txt';version_file.write_text(str(metadata),encoding='utf8')
         subprocess.run([sys.executable, '-m', 'PyInstaller', '--noconfirm', '--clean', '--onedir',
                         '--windowed', '--name', 'ServerLogInspector', '--workpath', str(Path(work) / 'analysis'),
-                        '--specpath', work, str(root / 'app.py')], cwd=root, env=env, check=True)
+                        '--specpath', work, '--version-file', str(version_file), str(root / 'app.py')], cwd=root, env=env, check=True)
     if hashes() != before:
         raise RuntimeError('Source changed during build; discard output and rebuild')
     package = root / 'dist' / 'ServerLogInspector'
@@ -62,3 +70,4 @@ def main():
 
 if __name__ == '__main__':
     main()
+

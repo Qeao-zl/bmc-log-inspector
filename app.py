@@ -1,4 +1,4 @@
-import argparse,json,queue,threading,webbrowser,sys
+import argparse,json,queue,threading,webbrowser,sys,time
 from pathlib import Path
 import tkinter as tk
 from tkinter import ttk,filedialog,messagebox
@@ -25,10 +25,14 @@ class App(tk.Tk):
         try:days=int(self.days.get());assert 1<=days<=365
         except (ValueError,AssertionError):messagebox.showerror('参数错误','近期窗口请输入1至365天');return
         self.busy=True;self.stop.clear();self.folderbtn.configure(state='disabled');self.filebtn.configure(state='disabled');self.exportbtn.configure(state='disabled');self.status.set('正在查找采集包…')
+        self.started_at=time.monotonic();self.completed=0;self.total=0
+        self.progress.configure(mode='indeterminate',value=0);self.progress.start(35)
+        self.progress_text.set('正在查找采集包…')
         def run():
             try:
                 ps=discover(paths) if isfolder else paths
                 if not ps:raise ValueError('未找到Datacollect采集包，请选择采集目录，或用“选择采集包”直接打开文件。')
+                self.q.put(('found',len(ps)))
                 self.q.put(('done',scan(ps,days,lambda i,n,p:self.q.put(('progress',i,n,p)),self.stop.is_set)))
             except Exception as e:self.q.put(('error',str(e)))
         threading.Thread(target=run,daemon=True).start()
@@ -36,14 +40,27 @@ class App(tk.Tk):
         try:
             while True:
                 event=self.q.get_nowait()
-                if event[0]=='progress':self.progress.configure(maximum=event[2],value=event[1]);self.status.set(f'解析 {event[1]+1}/{event[2]}  '+Path(event[3]).name)
+                if event[0]=='found':
+                    self.total=event[1];self.progress.stop();self.progress.configure(mode='determinate',maximum=self.total,value=0)
+                    self.status.set('正在解析采集包，请稍候…')
+                elif event[0]=='progress':
+                    self.completed=event[1]+1;self.total=event[2]
+                    self.progress.configure(maximum=self.total,value=self.completed)
+                    self.status.set('刚完成：'+Path(event[3]).name)
                 else:
+                    self.progress.stop()
                     self.busy=False;self.folderbtn.configure(state='normal');self.filebtn.configure(state='normal')
-                    if event[0]=='error':self.status.set('读取失败');messagebox.showerror('读取失败',event[1]);continue
-                    self.result=event[1];self.selected=None;self.exportbtn.configure(state='normal');self.progress.configure(value=self.progress['maximum'])
+                    if event[0]=='error':self.progress_text.set('读取失败');self.status.set('读取失败');messagebox.showerror('读取失败',event[1]);continue
+                    self.result=event[1];self.selected=None;self.exportbtn.configure(state='normal');self.progress.configure(value=self.completed)
+                    self.progress_text.set(f'{"已停止" if self.result["cancelled"] else "完成"} · {self.completed}/{self.total} 个采集包')
                     r=self.result;self.status.set(f'{"已停止，部分结果：" if r["cancelled"] else "完成："}{len(r["hosts"])}台服务器 · {len(r["errors"])}个读取失败 · 同序列号保留最新采集；状态对应采集时点')
                     self.refresh()
         except queue.Empty:pass
+        if self.busy:
+            elapsed=int(time.monotonic()-self.started_at)
+            pulse='·'*(int(time.monotonic()*2)%3+1)
+            detail=f'{self.completed}/{self.total} 个 · {self.completed/self.total:.0%}' if self.total else '查找采集包'
+            self.progress_text.set(f'处理中{pulse} {detail} · 已用时 {elapsed//60:02}:{elapsed%60:02}')
         self.after(150,self.poll)
     def refresh(self):
         self.tree.delete(*self.tree.get_children())
@@ -54,7 +71,7 @@ class App(tk.Tk):
             button.configure(text=label+'  '+str(len(self.result['hosts']) if label=='全部' else counts[label]),style='Primary.TButton' if self.filter.get()==label else 'TButton')
         self.empty.place_forget()
         self.host_picker['values']=[h['ip']+'  |  '+h['sn']+'  |  '+h['status'] for h in self.result['hosts']]
-        order=sorted(range(len(self.result['hosts'])),key=lambda i: {'确定故障':0,'警告':1,'数据缺项':2}.get(self.result['hosts'][i]['status'],3))
+        order=sorted(range(len(self.result['hosts'])),key=lambda i: {'故障':0,'警告':1,'数据缺项':2}.get(self.result['hosts'][i]['status'],3))
         for i in order:
             h=self.result['hosts'][i]
             if self.query.get().lower() not in (h['ip']+' '+h['sn']+' '+h.get('model','')+' '+h.get('vendor','')).lower():continue
@@ -89,12 +106,12 @@ class App(tk.Tk):
         if not selection or not self.result:return
         h=self.result['hosts'][int(selection[0])];self.selected=h
         self.host_picker.current(int(selection[0]))
-        bg,fg={'确定故障':('#FECACA','#991B1B'),'警告':('#FEF08A','#713F12'),'数据缺项':('#E5E7EB','#374151')}.get(h['status'],('#EDF1F5','#233247'))
+        bg,fg={'故障':('#FECACA','#991B1B'),'警告':('#FEF08A','#713F12'),'数据缺项':('#E5E7EB','#374151')}.get(h['status'],('#EDF1F5','#233247'))
         self.device_heading.configure(text=h['ip']+'    本机结论：'+h['status'],background=bg,foreground=fg)
         self.identity.set('型号：'+(h.get('model') or '未识别')+'    序列号：'+h['sn']+'\n采集时间：'+h['collected'])
         def describe(items):return '\n\n'.join(f'【{x.get("severity",x["level"])} / {x["level"]}】{x["message"]}\n依据：{x["file"]} 第{x["line"]}行\n{x["evidence"]}' for x in items)
         issue=describe(h['findings']) or '当前服务器 '+h['ip']+'：已识别项目未见当前异常。'
-        other=sum(x is not h and x['status'] in ('警告','确定故障') for x in self.result['hosts'])
+        other=sum(x is not h and x['status'] in ('警告','故障') for x in self.result['hosts'])
         if not h['findings'] and other:issue+='\n本批次另有 '+str(other)+' 台设备存在故障或警告。点击顶部对应统计可切换查看。'
         self.put(self.info,f'设备资料\nBMC地址：{h["ip"]}\n序列号：{h["sn"]}\n型号：{h.get("model") or "未识别"}    厂商：{h.get("vendor") or "未识别"}\nBMC地址来源：{h.get("ip_source","")}    序列号来源：{h.get("sn_source","")}\n采集时间：{h["collected"]}（{h["time_basis"]}）\n采集包：{h["source"]}\n\n部件快照（独立于近期日志记录）\n'+ '\n'.join(k+'：'+v for k,v in h['components'].items()))
         self.alert_tree.delete(*self.alert_tree.get_children())
@@ -116,7 +133,7 @@ class App(tk.Tk):
         if index>=len(self.selected['findings']):return
         item=self.selected['findings'][index]
         self.put(self.summary,f'【{item.get("severity",item["level"])} / {item["level"]}】{item["message"]}\n\n依据：{item["file"]} 第{item["line"]}行\n\n{item["evidence"]}')
-        for label,bg,fg in [('确定故障','#FECACA','#991B1B'),('警告','#FEF08A','#713F12')]:
+        for label,bg,fg in [('故障','#FECACA','#991B1B'),('警告','#FEF08A','#713F12')]:
             self.summary.tag_configure(label,background=bg,foreground=fg)
             start='1.0'
             while True:
