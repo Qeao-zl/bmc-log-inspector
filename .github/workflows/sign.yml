@@ -1,0 +1,57 @@
+name: Sign portable build
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  sign:
+    if: github.ref == 'refs/heads/main' && vars.SIGNPATH_ENABLED == 'true'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Build and test
+        run: |
+          python -m pip install -r requirements-dev.txt
+          python build_portable.py
+      - uses: actions/upload-artifact@v4
+        id: unsigned
+        with:
+          name: unsigned-portable
+          path: dist/ServerLogInspector
+          if-no-files-found: error
+      - uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          artifact-configuration-slug: ${{ vars.SIGNPATH_ARTIFACT_CONFIGURATION_SLUG }}
+          github-artifact-id: ${{ steps.unsigned.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: signed/ServerLogInspector
+      - name: Verify signed executable and package
+        shell: pwsh
+        run: |
+          $exe = Resolve-Path signed/ServerLogInspector/ServerLogInspector.exe
+          $signature = Get-AuthenticodeSignature -LiteralPath $exe
+          if ($signature.Status -ne 'Valid') { throw "Invalid signature: $($signature.Status)" }
+          $result = Join-Path $PWD 'signed-ui-result.json'
+          $process = Start-Process -FilePath $exe -ArgumentList @('--self-test-ui', $result) -WindowStyle Hidden -PassThru
+          if (-not $process.WaitForExit(90000)) { $process.Kill(); throw 'Signed UI timed out' }
+          if ($process.ExitCode -ne 0) { throw 'Signed UI failed' }
+          $report = Get-Content $result -Raw | ConvertFrom-Json
+          if ($report.gui -ne 'passed' -or $report.layout -ne 'passed' -or $report.alerts -ne 'passed' -or $report.selection -ne 'passed') { throw 'Signed UI checks failed' }
+          New-Item -ItemType Directory -Force signed-release | Out-Null
+          $name = "ServerLogInspector_v$($report.version)_signed_portable.zip"
+          Compress-Archive -Path signed/ServerLogInspector -DestinationPath "signed-release/$name"
+          $hash = (Get-FileHash "signed-release/$name" -Algorithm SHA256).Hash.ToLower()
+          "$hash  $name" | Set-Content signed-release/SHA256SUMS.txt -Encoding ascii
+      - uses: actions/upload-artifact@v4
+        with:
+          name: signed-portable
+          path: signed-release/*
+          if-no-files-found: error

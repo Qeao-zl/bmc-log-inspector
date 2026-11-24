@@ -31,9 +31,8 @@ def build(app,version):
     ttk.Spinbox(header,from_=1,to=365,width=4,textvariable=app.days).pack(side='right')
     ttk.Label(header,text='近期记录（天） ',style='White.TLabel').pack(side='right')
     metrics=ttk.Frame(app,padding=(10,4));metrics.pack(fill='x');app.metric_buttons={}
-    ttk.Label(metrics,text='全部设备').pack(side='left',padx=(0,8))
     app.filter=tk.StringVar(value='全部')
-    for status in ['全部','确定故障','警告','数据缺项','未见当前异常']:
+    for status in ['全部','故障','警告','数据缺项','未见当前异常']:
         button=ttk.Button(metrics,text=status+'  0',command=lambda value=status:app.set_filter(value))
         button.pack(side='left',padx=(0,7));app.metric_buttons[status]=button
     body=ttk.Frame(app);body.pack(fill='both',expand=True,padx=8);app.body=body
@@ -56,7 +55,7 @@ def build(app,version):
         app.tree.heading(c,text=title);app.tree.column(c,width=width,minwidth=60,stretch=c=='problem')
     y=ttk.Scrollbar(grid,orient='vertical',command=app.tree.yview);x=ttk.Scrollbar(grid,orient='horizontal',command=app.tree.xview)
     app.tree.configure(yscrollcommand=y.set,xscrollcommand=x.set);y.pack(side='right',fill='y');x.pack(side='bottom',fill='x');app.tree.pack(fill='both',expand=True)
-    app.tree.tag_configure('确定故障',background='#FECACA',foreground='#991B1B');app.tree.tag_configure('警告',background='#FEF08A',foreground='#713F12');app.tree.tag_configure('数据缺项',background='#E5E7EB',foreground='#374151')
+    app.tree.tag_configure('故障',background='#FECACA',foreground='#991B1B');app.tree.tag_configure('警告',background='#FEF08A',foreground='#713F12');app.tree.tag_configure('数据缺项',background='#E5E7EB',foreground='#374151')
     app.tree.bind('<<TreeviewSelect>>',app.select)
     app.empty=ttk.Label(grid,text='导入日志目录或采集包\n\n解析后，这里显示设备和具体问题',style='Muted.TLabel',justify='center',anchor='center');app.empty.place(relx=.5,rely=.4,anchor='center')
     nav=ttk.Frame(right,style='White.TFrame');nav.pack(fill='x',pady=(0,5))
@@ -78,7 +77,7 @@ def build(app,version):
         app.alert_tree.heading(key,text=label);app.alert_tree.column(key,width=width,minwidth=60,stretch=key=='message')
     ay=ttk.Scrollbar(alertframe,orient='vertical',command=app.alert_tree.yview);ax=ttk.Scrollbar(alertframe,orient='horizontal',command=app.alert_tree.xview)
     app.alert_tree.configure(yscrollcommand=ay.set,xscrollcommand=ax.set);ay.pack(side='right',fill='y');ax.pack(side='bottom',fill='x');app.alert_tree.pack(fill='both',expand=True)
-    for tag,bg,fg in [('确定故障','#FECACA','#991B1B'),('警告','#FEF08A','#713F12'),('数据缺项','#E5E7EB','#374151')]:app.alert_tree.tag_configure(tag,background=bg,foreground=fg)
+    for tag,bg,fg in [('故障','#FECACA','#991B1B'),('警告','#FEF08A','#713F12'),('数据缺项','#E5E7EB','#374151')]:app.alert_tree.tag_configure(tag,background=bg,foreground=fg)
     app.alert_tree.bind('<<TreeviewSelect>>',app.show_finding)
     ttk.Label(issues,text='所选告警的完整信息与日志依据',style='Muted.TLabel').grid(row=2,column=0,sticky='w',pady=4)
     app.summary=ScrolledText(issues,wrap='word',height=5,font=('Microsoft YaHei UI',10),relief='flat',borderwidth=0,padx=6,pady=5,spacing3=3);app.summary.grid(row=3,column=0,sticky='nsew')
@@ -93,8 +92,12 @@ def build(app,version):
     ttk.Button(footer,text='停止解析',command=app.stop.set).pack(side='right',padx=8)
     ttk.Label(footer,textvariable=app.status,wraplength=560).pack(side='left',fill='x',expand=True)
     body.pack_forget();footer.pack_forget();footer.pack(side='bottom',fill='x')
-    progress_frame=ttk.Frame(app,height=4);progress_frame.pack(side='bottom',fill='x');progress_frame.pack_propagate(False)
-    app.progress=ttk.Progressbar(progress_frame);app.progress.pack(fill='both',expand=True)
+    progress_frame=ttk.Frame(app,style='White.TFrame',padding=(10,8))
+    app.progress_text=tk.StringVar(value='等待导入日志')
+    ttk.Label(progress_frame,textvariable=app.progress_text,style='White.TLabel').pack(anchor='w',pady=(0,4))
+    app.progress=ttk.Progressbar(progress_frame,length=240)
+    app.progress.pack(fill='x',ipady=3)
+    progress_frame.pack_forget();progress_frame.pack(fill='x',after=metrics)
     body.pack(fill='both',expand=True,padx=8)
     app.bind('<Control-o>',lambda e:app.folder());app.bind('<Control-f>',lambda e:entry.focus_set())
     app.protocol('WM_DELETE_WINDOW',app.close);app.after(150,app.poll)

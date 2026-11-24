@@ -15,18 +15,22 @@
 ## 下载
 
 - 最新版本：[Releases](https://github.com/Qeao-zl/bmc-log-inspector/releases/latest)
-- v1.4.1 便携版：[ServerLogInspector_v1.4.1_portable.zip](https://github.com/Qeao-zl/bmc-log-inspector/releases/download/v1.4.1/ServerLogInspector_v1.4.1_portable.zip)
+- v1.4.3 便携版：[ServerLogInspector_v1.4.3_portable.zip](https://github.com/Qeao-zl/bmc-log-inspector/releases/download/v1.4.3/ServerLogInspector_v1.4.3_portable.zip)
 
 下载后校验：
 
 ```powershell
-Get-FileHash .\ServerLogInspector_v1.4.1_portable.zip -Algorithm SHA256
+Get-FileHash .\ServerLogInspector_v1.4.3_portable.zip -Algorithm SHA256
 # 与同版本发布页的 SHA256SUMS.txt 核对
 ```
 
-v1.4.0 如出现 `bad ipady value "-4"` 启动错误，请完整解压 v1.4.1 到新目录，勿混用旧版 EXE 和 `_internal`。
+v1.4.0 如出现 `bad ipady value "-4"` 启动错误，请完整解压 v1.4.3 到新目录，勿混用旧版 EXE 和 `_internal`。
 
 便携版解压即用，无需安装 Python；单文件版构建说明见[构建](#构建)。
+
+## Code signing policy
+
+目前发布包未签名，正在准备 SignPath Foundation 免费签名申请，尚未获批。维护及签名审批负责人：Qeao-zl。工具不联网、不上传日志；签名服务仅接收公开源码构建的程序，不包含客户日志。对接步骤见 [签名申请与配置](docs/SIGNPATH_SETUP.md)。
 
 ## 功能
 
@@ -38,6 +42,7 @@ v1.4.0 如出现 `bad ipady value "-4"` 启动错误，请完整解压 v1.4.1 �
 - **内存错误**：可纠正错误（CE）超阈值、不可纠正错误（UCE）、BMC 内存故障预测。
 - **事件分类**：维护日志按规则归类，区分近期事件与历史记录，明确恢复记录不计为故障。
 - **报告导出**：HTML 巡检报告、服务器明细 CSV、硬盘明细 CSV、结构化 JSON，每条结论附文件名和行号。
+- **导入进度**：查找文件时显示动态进度，解析时显示已完成数量、百分比、耗时与最近完成的采集包；停止后保留实际进度。
 - **批量处理**：目录递归扫描，按序列号保留最新采集，进度可见、可随时停止。
 - **完全离线**：不连接 BMC、不上传日志、不执行日志中的命令；单个日志文件 64 MB、单个采集包解压总量 2 GB 上限。
 
@@ -45,7 +50,7 @@ v1.4.0 如出现 `bad ipady value "-4"` 启动错误，请完整解压 v1.4.1 �
 
 ### 使用发布包（Windows）
 
-1. 从 Releases 下载 `ServerLogInspector_v1.4.1_portable.zip`（或按[构建](#构建)自行打包）。
+1. 从 Releases 下载 `ServerLogInspector_v1.4.3_portable.zip`（或按[构建](#构建)自行打包）。
 2. 解压后运行 `ServerLogInspector\ServerLogInspector.exe`，无需安装 Python，无需管理员权限。
 3. 选择包含 `LogCollect_*` 文件夹的目录，或直接多选采集包。
 4. 左侧列表固定可见，默认先显示故障或警告设备。可点击列表、使用右侧服务器下拉框或上一台／下一台切换；支持搜索IP、序列号和型号。
@@ -121,7 +126,7 @@ CSV 使用 UTF-8 BOM，Excel 可直接打开。导出始终包含全部已解析
 
 | 结论 | 含义 |
 |---|---|
-| 确定故障（红色） | 当前快照明确报告 Failed、Fault、Offline 等故障状态；不等于已定位需更换部件 |
+| 故障（红色） | 当前快照明确报告 Failed、Fault、Offline 等故障状态；不等于已定位需更换部件 |
 | 警告（黄色） | 当前警告、越限或近期错误记录；近期记录不等于未恢复的活动故障 |
 | 数据缺项（灰色） | 关键数据缺失、N/A，或采集时设备关机，不能当作健康 |
 | 未见当前异常 | 已识别项目未发现当前异常 |
