@@ -6,7 +6,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta
 from functools import lru_cache
 
-VERSION = '1.1.0'
+VERSION = '1.3.1'
 TARGETS = {'current_event.txt', 'sensor_info.txt', 'fdm_output', 'maintenance_log',
            'RAID_Controller_Info.txt', 'SMARTAttribute', 'cpu_info', 'mem_info',
            'fan_info.txt', 'psu_info.txt', 'dump_log', 'time_zone.txt', 'SAS_Log',
@@ -415,15 +415,27 @@ def parse(path, days=7):
         if nonzero:
             h['history'].append(dict(level='历史', component='SMART', message='累计计数 ' + ', '.join(nonzero) + '；需核对采样日期及增量', file=name, line=1, evidence=''))
 
-    levels = {x['level'] for x in h['findings']}
-    uce_history = [x for x in h['history'] if '内存不可纠正错误' in x['message']]
-    if uce_history and not any('内存不可纠正错误' in x['message'] for x in h['findings']):
-        first = uce_history[0]
-        add('复核', '内存', '历史记录存在内存不可纠正错误，需复核是否已更换或处理', first['file'], first['line'], first['message'])
-        levels.add('复核')
-    h['status'] = '当前异常' if '当前' in levels else '需复核' if '近期' in levels \
-        else '需复核' if '复核' in levels else '数据缺项' if '缺项' in levels else '未见当前异常'
+    classify(h)
     return h
+
+
+def classify(h):
+    """Red requires an explicit fault in the current snapshot, not a historical event."""
+    for item in h['findings']:
+        item['message'] = item['message'].replace('待复核', '').replace('需复核', '')
+        item['severity'] = '数据缺项' if item['level'] == '缺项' else '警告'
+        proof = item['message'] if item['component'] != '活动告警' else item.get('evidence', '')
+        explicit = re.search(r'\b(?:failed|failure|fault|offline|unconfigured bad|uncorrectable)\b|硬件故障', proof, re.I)
+        cleared = re.search(r'\b(?:recovered|deasserted|cleared|no fault|no failure)\b', proof, re.I)
+        if item['level'] == '当前' and explicit and not cleared:
+            item['severity'] = '确定故障'
+        if item['component'] == '活动告警':
+            item['message'] = '活动告警：' + item.get('evidence', '').strip()
+    levels = {x['severity'] for x in h['findings']}
+    h['status'] = next((s for s in ('确定故障', '警告', '数据缺项') if s in levels), '未见当前异常')
+    priority = {'确定故障': 0, '警告': 1, '数据缺项': 2}
+    h['findings'].sort(key=lambda x: priority[x['severity']])
+    h['problem_summary'] = '；'.join(dict.fromkeys(x['message'] for x in h['findings'])) or '未见当前异常'
 
 
 def _looks_like_package(path):
@@ -555,31 +567,33 @@ def export(result, directory):
              'td,th{border:1px solid #ccd3da;padding:8px;text-align:left;overflow-wrap:anywhere}'
              'th{background:#eef2f5}pre{white-space:pre-wrap;color:#455}h2{margin-top:32px}'
              'details{margin:8px 0 18px}summary{cursor:pointer;color:#245}'
-             '.muted{color:#667}@media print{thead{display:table-header-group}tr{break-inside:avoid}}'
+             '.muted{color:#667}.fault{background:#FECACA;color:#991B1B}.warning{background:#FEF08A;color:#713F12}.missing{background:#E5E7EB}@media print{thead{display:table-header-group}tr{break-inside:avoid}}'
              '</style><h1>服务器硬件巡检报告</h1>',
              f'<p class="muted">生成时间 {datetime.now():%Y-%m-%d %H:%M}；设备 {len(result["hosts"])} 台；'
              f'读取失败 {len(result["errors"])} 个包；结论对应日志采集时点；近期窗口 {result["recent_days"]} 天。</p>']
     if result.get('cancelled'):
         parts.append('<p>扫描已取消，本报告仅包含已完成部分。</p>')
     parts.append('<h2>结论汇总</h2><table><thead><tr><th>结论</th><th>台数</th></tr></thead><tbody>')
-    for status in ('当前异常', '需复核', '数据缺项', '未见当前异常'):
+    for status in ('确定故障', '警告', '数据缺项', '未见当前异常'):
         parts.append(f'<tr><td>{status}</td><td>{counts.get(status, 0)}</td></tr>')
     parts.append('</tbody></table>')
     parts.append('<h2>设备清单</h2><table><thead><tr>'
-                 + ''.join('<th>' + v + '</th>' for v in ['BMC地址', '型号', '序列号', '采集时间', 'CPU', '内存', '电源', '风扇', '存储', '结论'])
+                 + ''.join('<th>' + v + '</th>' for v in ['BMC地址', '型号', '序列号', '采集时间', 'CPU', '内存', '电源', '风扇', '存储', '结论','具体问题'])
                  + '</tr></thead><tbody>')
     for h in result['hosts']:
-        parts.append('<tr>' + ''.join('<td>' + e(v) + '</td>' for v in
+        row_class={'确定故障':'fault','警告':'warning','数据缺项':'missing'}.get(h['status'],'')
+        parts.append('<tr class="'+row_class+'">' + ''.join('<td>' + e(v) + '</td>' for v in
                                       [h['ip'], h.get('model', ''), h['sn'], h['collected']]
                                       + [h['components'].get(k, '缺项') for k in ('CPU', '内存', '电源', '风扇', '存储')]
-                                      + [h['status']]) + '</tr>')
+                                      + [h['status'],h.get('problem_summary','')]) + '</tr>')
     parts.append('</tbody></table><h2>检查事项及依据</h2>')
     for h in result['hosts']:
         if not h['findings'] and not h['history']:
             continue
         parts.append('<h3>' + e((h.get('model') + '  ' if h.get('model') else '') + h['ip'] + ' / ' + h['sn']) + '</h3>')
         for item in h['findings']:
-            parts.append('<p>【' + e(item['level']) + '】' + e(item['message']) + '</p><pre>'
+            cls={'确定故障':'fault','警告':'warning','数据缺项':'missing'}.get(item.get('severity'),'')
+            parts.append('<p class="'+cls+'">【' + e(item.get('severity',item['level'])) + ' / '+e(item['level'])+'】' + e(item['message']) + '</p><pre>'
                          + e(item['file'] + ':' + str(item['line']) + '\n' + item['evidence']) + '</pre>')
         if h['history']:
             parts.append('<details><summary>历史记录（' + str(len(h['history'])) + '）</summary>')

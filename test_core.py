@@ -145,10 +145,33 @@ class ParserTests(unittest.TestCase):
         self.assertEqual(h['ip'], '10.1.2.3')
         self.assertEqual(h['ip_source'], '采集目录名')
 
-    def test_old_uce_still_needs_review(self):
+    def test_old_uce_not_current_failure(self):
         h = parse(self.package({'fdm_output': '2026-07-23 03:59:42 UTC: [Major Warning],DIMM140 uncorrect error'}))
-        self.assertEqual(h['status'], '需复核')
+        self.assertEqual(h['status'], '数据缺项')
         self.assertTrue(any('不可纠正' in x['message'] for x in h['history']))
+
+    def test_confirmed_disk_failure_red(self):
+        h=parse(self.package({'RAID_Controller_Info.txt':'RAID Controller #0 Information\nController Name : Test\nController Health : Normal\nPhysical Drives Information\nID : 0\nDevice Name : Disk0\nHealth Status : Failed\nFirmware State : FAILED'}))
+        self.assertEqual(h['status'],'确定故障')
+        self.assertIn('Disk0',h['problem_summary'])
+
+    def test_ce_yellow_not_failure(self):
+        h=parse(self.package({'fdm_output':'2026-11-16 06:00:00 UTC: DIMM120 correctable error rate exceeded threshold'}))
+        self.assertEqual(h['status'],'警告')
+        self.assertTrue(any(x.get('severity')=='警告' for x in h['findings']))
+
+    def test_active_warning_not_red(self):
+        h=parse(self.package({'current_event.txt':'Minor Warning: CPU1 temperature high'}))
+        self.assertEqual(h['status'],'警告')
+        self.assertIn('temperature high',h['problem_summary'])
+
+    def test_html_colors_and_details(self):
+        p=self.package({'current_event.txt':'Disk0 FAILED'})
+        h=parse(p);result=scan([p]);f=export(result,p.parent/'export')
+        text=f.read_text(encoding='utf8')
+        self.assertIn('class="fault"',text)
+        self.assertIn('具体问题',text)
+        self.assertNotIn('需复核',text)
 
     def test_voltage_out_of_range_is_a_finding(self):
         h = parse(self.package({'maintenance_log': '2026-11-16 02:39:20 ERROR: SVR-0072001,'
