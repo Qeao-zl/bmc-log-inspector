@@ -1,4 +1,4 @@
-﻿服务器日志巡检工具 v1.4.4
+﻿服务器日志巡检工具 v1.4.5
 
 一、直接运行
 适用于Windows 10/11 64位。将ZIP完整解压到本地文件夹，双击ServerLogInspector.exe。
@@ -25,3 +25,7 @@
 项目与更新：https://github.com/Qeao-zl/bmc-log-inspector
 下载：https://github.com/Qeao-zl/bmc-log-inspector/releases/latest
 详细说明见同目录README.md。
+
+CPU与内存：右侧新增CPU、内存标签，逐项查看配置和日志来源。左侧显示服务器序列号；相同BMC地址、不同序列号的设备分别展示，可按序列号搜索。空DIMM槽位单独列出，缺失字段不推断为健康。
+
+导出新增“内存明细.csv”：每条在位内存一行，包含服务器地址与序列号、槽位、型号、容量、速率、内存序列号、固件及健康状态，附日志来源。空槽位不作为在位内存导出，缺失或未知格式会明确标注。

@@ -22,16 +22,16 @@
 ## 下载
 
 - 最新版本：[Releases](https://github.com/Qeao-zl/bmc-log-inspector/releases/latest)
-- v1.4.4 便携版：[ServerLogInspector_v1.4.4_portable.zip](https://github.com/Qeao-zl/bmc-log-inspector/releases/download/v1.4.4/ServerLogInspector_v1.4.4_portable.zip)
+- v1.4.5 便携版：[ServerLogInspector_v1.4.5_portable.zip](https://github.com/Qeao-zl/bmc-log-inspector/releases/download/v1.4.5/ServerLogInspector_v1.4.5_portable.zip)
 
 下载后校验：
 
 ```powershell
-Get-FileHash .\ServerLogInspector_v1.4.4_portable.zip -Algorithm SHA256
+Get-FileHash .\ServerLogInspector_v1.4.5_portable.zip -Algorithm SHA256
 # 与同版本发布页的 SHA256SUMS.txt 核对
 ```
 
-v1.4.0 如出现 `bad ipady value "-4"` 启动错误，请完整解压 v1.4.4 到新目录，勿混用旧版 EXE 和 `_internal`。
+v1.4.0 如出现 `bad ipady value "-4"` 启动错误，请完整解压 v1.4.5 到新目录，勿混用旧版 EXE 和 `_internal`。
 
 便携版解压即用，无需安装 Python；单文件版构建说明见[构建](#构建)。
 
@@ -57,7 +57,7 @@ v1.4.0 如出现 `bad ipady value "-4"` 启动错误，请完整解压 v1.4.4 �
 
 ### 使用发布包（Windows）
 
-1. 从 Releases 下载 `ServerLogInspector_v1.4.4_portable.zip`（或按[构建](#构建)自行打包）。
+1. 从 Releases 下载 `ServerLogInspector_v1.4.5_portable.zip`（或按[构建](#构建)自行打包）。
 2. 解压后运行 `ServerLogInspector\ServerLogInspector.exe`，无需安装 Python，无需管理员权限。
 3. 选择包含 `LogCollect_*` 文件夹的目录，或直接多选采集包。
 4. 左侧列表固定可见，默认先显示故障或警告设备。可点击列表、使用右侧服务器下拉框或上一台／下一台切换；支持搜索IP、序列号和型号。
@@ -270,3 +270,7 @@ python -m PyInstaller --noconfirm --clean --onefile --windowed --name ServerLogI
 [MIT](LICENSE)
 
 本项目为第三方运维工具，与 PowerLeader、华为及其关联公司无隶属关系，不代表厂商官方立场。
+
+CPU与内存：右侧新增CPU、内存标签，逐项查看配置和日志来源。左侧显示服务器序列号；相同BMC地址、不同序列号的设备分别展示，可按序列号搜索。空DIMM槽位单独列出，缺失字段不推断为健康。
+
+导出新增“内存明细.csv”：每条在位内存一行，包含服务器地址与序列号、槽位、型号、容量、速率、内存序列号、固件及健康状态，附日志来源。空槽位不作为在位内存导出，缺失或未知格式会明确标注。

@@ -188,5 +188,16 @@ class ParserTests(unittest.TestCase):
         self.assertTrue(any('电压越限' in x['message'] for x in h['findings']))
 
 
+class MemoryInventoryTests(unittest.TestCase):
+    def test_header_mapping_empty_and_malformed(self):
+        from core import memory_inventory
+        rows=memory_inventory({'dump/mem_info':'slot(col 1), SN(col 2), size(col 3), dimm name(col 4)\nMemory000, DEMO-RAM, 32768 MB, DIMM000\nMemory001, NO DIMM, Unknown, DIMM001\nMemory002, short'})
+        self.assertEqual(len(rows),2)
+        self.assertEqual(rows[0]['sn'],'DEMO-RAM')
+        self.assertEqual(rows[0]['dimm name'],'DIMM000')
+        self.assertEqual(rows[0]['size'],'32768 MB')
+        self.assertIn('字段格式未识别',rows[1]['note'])
+
+
 if __name__ == '__main__':
     unittest.main()

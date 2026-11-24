@@ -36,8 +36,8 @@ def build(app,version):
         button=ttk.Button(metrics,text=status+'  0',command=lambda value=status:app.set_filter(value))
         button.pack(side='left',padx=(0,7));app.metric_buttons[status]=button
     body=ttk.Frame(app);body.pack(fill='both',expand=True,padx=8);app.body=body
-    body.columnconfigure(0,weight=32,uniform='panels',minsize=300)
-    body.columnconfigure(1,weight=68,uniform='panels',minsize=560)
+    body.columnconfigure(0,weight=38,uniform='panels',minsize=390)
+    body.columnconfigure(1,weight=62,uniform='panels',minsize=560)
     body.rowconfigure(0,weight=1)
     left=ttk.Frame(body,style='White.TFrame',padding=6);right=ttk.Frame(body,style='White.TFrame',padding=6)
     left.grid(row=0,column=0,sticky='nsew',padx=(0,6));right.grid(row=0,column=1,sticky='nsew')
@@ -50,8 +50,8 @@ def build(app,version):
     ttk.Label(search,text='搜索',style='White.TLabel').pack(side='left',padx=(0,8))
     entry=ttk.Entry(search,textvariable=app.query);entry.pack(side='left',fill='x',expand=True)
     grid=ttk.Frame(left,style='White.TFrame');grid.pack(fill='both',expand=True)
-    app.tree=ttk.Treeview(grid,columns=['ip','status','problem'],show='headings',selectmode='browse')
-    for c,title,width in [('ip','BMC地址',120),('status','结论',100),('problem','具体问题',220)]:
+    app.tree=ttk.Treeview(grid,columns=['ip','sn','status','problem'],show='headings',selectmode='browse')
+    for c,title,width in [('ip','BMC地址',115),('sn','服务器序列号',205),('status','结论',85),('problem','具体问题',200)]:
         app.tree.heading(c,text=title);app.tree.column(c,width=width,minwidth=60,stretch=c=='problem')
     y=ttk.Scrollbar(grid,orient='vertical',command=app.tree.yview);x=ttk.Scrollbar(grid,orient='horizontal',command=app.tree.xview)
     app.tree.configure(yscrollcommand=y.set,xscrollcommand=x.set);y.pack(side='right',fill='y');x.pack(side='bottom',fill='x');app.tree.pack(fill='both',expand=True)
@@ -81,7 +81,7 @@ def build(app,version):
     app.alert_tree.bind('<<TreeviewSelect>>',app.show_finding)
     ttk.Label(issues,text='所选告警的完整信息与日志依据',style='Muted.TLabel').grid(row=2,column=0,sticky='w',pady=4)
     app.summary=ScrolledText(issues,wrap='word',height=5,font=('Microsoft YaHei UI',10),relief='flat',borderwidth=0,padx=6,pady=5,spacing3=3);app.summary.grid(row=3,column=0,sticky='nsew')
-    app.info=app.texttab('设备资料');app.disk=app.texttab('硬盘');app.past=app.texttab('历史记录')
+    app.info=app.texttab('设备资料');app.disk=app.texttab('硬盘');app.cpu=app.texttab('CPU');app.memory=app.texttab('内存');app.past=app.texttab('历史记录')
     raw=ttk.Frame(app.tabs,style='White.TFrame');app.tabs.add(raw,text='日志原文')
     app.rawname=tk.StringVar();app.rawchoose=ttk.Combobox(raw,textvariable=app.rawname,state='readonly');app.rawchoose.pack(fill='x',pady=8);app.rawchoose.bind('<<ComboboxSelected>>',lambda e:app.showraw())
     app.raw=ScrolledText(raw,wrap='none',font=('Consolas',10),relief='flat',borderwidth=0,padx=10,pady=10);app.raw.pack(fill='both',expand=True)

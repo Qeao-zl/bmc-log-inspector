@@ -9,9 +9,9 @@ def run(app_factory=None):
     app = app_factory()
     hosts = []
     for number, level, message in [(10, None, ''), (11, '近期', 'DIMM120 可纠正错误超阈值'), (12, '当前', 'Disk0 FAILED')]:
-        host = dict(ip=f'192.0.2.{number}', sn=f'DEMO-{number}', model='Demo', vendor='Demo',
+        host = dict(ip='192.0.2.10', sn=f'DEMO-{number}', model='Demo', vendor='Demo',
                     collected='2026-01-01 10:00:00', time_basis='合成数据', source='demo.zip',
-                    history=[], disks=[], texts={'demo.txt': message}, components={'CPU': '2个在位'}, findings=[])
+                    history=[], disks=[], texts={'demo.txt': message, 'cpu_info': f'slot(col 1), version(col 2), SN(col 3)\nCpu1, Demo CPU, CPU-{number}', 'mem_info': f'slot(col 1), dimm name(col 2), size(col 3), SN(col 4), health(col 5)\nMemory000, DIMM000, 32768 MB, RAM-{number}, OK\nMemory001, DIMM001, Unknown, NO DIMM, OK'}, components={'CPU': '2个在位'}, findings=[])
         if level:
             host['findings'] = [dict(level=level, component='硬盘' if level == '当前' else 'DIMM120',
                                      message=message, file='demo.txt', line=1, evidence=message)]
@@ -32,6 +32,10 @@ def run(app_factory=None):
         for index, host in enumerate(hosts):
             app.host_picker.current(index); app.choose_host(); app.update()
             assert app.selected is host
+            assert app.tree.set(str(index),'sn') == host['sn']
+            assert f'CPU-{index+10}' in app.cpu.get('1.0','end')
+            assert f'RAM-{index+10}' in app.memory.get('1.0','end')
+            assert '空槽位' in app.memory.get('1.0','end')
             assert host['ip'] in app.device_heading.cget('text')
             assert host['sn'] in app.info.get('1.0', 'end') and host['sn'] in app.identity.get()
         app.set_filter('警告'); app.update()
@@ -42,6 +46,8 @@ def run(app_factory=None):
         app.query.set('notfound'); app.update()
         assert not app.tree.get_children() and app.selected is None
         assert app.rawchoose['values'] == ''
+        assert '没有符合条件' in app.cpu.get('1.0','end')
+        assert '没有符合条件' in app.memory.get('1.0','end')
         app.set_filter('全部'); app.update()
         assert len(app.tree.get_children()) == 3
         assert app.tree.tag_configure('警告')['background'] == '#FEF08A'

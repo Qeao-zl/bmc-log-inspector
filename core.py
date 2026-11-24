@@ -6,7 +6,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta
 from functools import lru_cache
 
-VERSION = '1.4.4'
+VERSION = '1.4.5'
 TARGETS = {'current_event.txt', 'sensor_info.txt', 'fdm_output', 'maintenance_log',
            'RAID_Controller_Info.txt', 'SMARTAttribute', 'cpu_info', 'mem_info',
            'fan_info.txt', 'psu_info.txt', 'dump_log', 'time_zone.txt', 'SAS_Log',
@@ -557,6 +557,16 @@ def export(result, directory):
                                                              'Firmware Version', 'Health Status', '阵列',
                                                              'Power-On Hours', 'Remnant Media Wearout')]))
 
+    with (out / '内存明细.csv').open('w', encoding='utf-8-sig', newline='') as f:
+        w=csv.writer(f)
+        w.writerow(['BMC地址','服务器型号','服务器序列号','采集时间','槽位','DIMM名称','位置','厂商','内存型号','容量','类型','标称速率','当前速率','内存序列号','固件版本','Rank','位宽','健康状态','日志来源','行号','解析备注'])
+        keys=('slot','dimm name','dimm location','manufacturer','part number','size','memory type','speed','current speed','sn','firmware version','rank','bit width','health','source','line','note')
+        for h in result['hosts']:
+            rows=memory_inventory(h.get('texts',{}))
+            if not rows: rows=[{'note':'未取得在位内存清单'}]
+            for row in rows:
+                w.writerow(map(safe,[h['ip'],h.get('model',''),h['sn'],h['collected']]+[row.get(k,'未提供') for k in keys]))
+
     e = lambda v: html.escape(str(v))
     counts = defaultdict(int)
     for h in result['hosts']:
@@ -608,3 +618,54 @@ def export(result, directory):
     (out / '硬件巡检报告.html').write_text(''.join(parts), encoding='utf-8')
     (out / '分析结果.json').write_text(json.dumps({**result, 'hosts': [{k: v for k, v in h.items() if k != 'texts'} for h in result['hosts']]}, ensure_ascii=False, indent=2), encoding='utf-8')
     return out / '硬件巡检报告.html'
+
+
+def hardware_details(texts, filename):
+    """Render header-labelled inventory without guessing undocumented column positions."""
+    labels = {'slot':'槽位', 'presence':'在位状态', 'version':'型号', 'processor id':'处理器ID',
+              'core count':'核心数', 'thread count':'线程数', 'memory technology':'技术类型',
+              'l1 cache':'L1缓存', 'l2 cache':'L2缓存', 'l3 cache':'L3缓存', 'part number':'部件型号',
+              'device name':'设备名称', 'location':'位置', 'sn':'序列号', 'dimm location':'位置',
+              'dimm name':'DIMM槽位', 'manufacturer':'厂商', 'size':'容量', 'speed':'标称速率',
+              'current speed':'当前速率', 'memory type':'内存类型', 'minimum voltage':'最低电压',
+              'rank':'Rank', 'bit width':'位宽', 'bom number':'BOM编号', 'remaining service life':'剩余寿命',
+              'firmware version':'固件版本', 'medium temp':'介质温度', 'controller temp':'控制器温度',
+              'volatile capacity':'易失容量', 'persistent capacity':'持久容量', 'health':'健康状态'}
+    sections=[]
+    for name,text in texts.items():
+        if name.replace('\\','/').rsplit('/',1)[-1] != filename:continue
+        header=None;entries=[];empty=[]
+        for line_no,line in enumerate(text.splitlines(),1):
+            if not line.strip():continue
+            row=next(csv.reader([line],skipinitialspace=True));row=[v.strip() for v in row]
+            if '(col 1)' in line.lower():
+                header=[re.sub(r'\s*\(col\s+\d+\)', '',v,flags=re.I).strip().lower() for v in row];continue
+            if not re.match(r'^(?:Cpu|Memory)\d+',row[0],re.I):continue
+            if not header or len(header)!=len(row):
+                entries.append(f'第{line_no}行（字段格式未识别，保留原文）：\n'+line);continue
+            values=dict(zip(header,row))
+            if filename=='mem_info' and any(v.upper()=='NO DIMM' for v in row):
+                empty.append(values.get('dimm name') or row[0]);continue
+            entries.append('\n'.join(labels.get(k,k)+'：'+(v or '未提供') for k,v in zip(header,row))+f'\n依据：第{line_no}行')
+        detail='\n\n'.join(entries) or '未取得有效部件清单。'
+        if empty:detail+='\n\n空槽位（日志标记NO DIMM）：'+ '、'.join(empty)
+        sections.append('来源：'+name+'\n\n'+detail)
+    return '\n\n'.join(sections) or ('未取得CPU清单。' if filename=='cpu_info' else '未取得内存清单。')
+
+
+def memory_inventory(texts):
+    rows=[]
+    for name,text in texts.items():
+        if name.replace('\\','/').rsplit('/',1)[-1]!='mem_info':continue
+        header=None
+        for line_no,line in enumerate(text.splitlines(),1):
+            if not line.strip():continue
+            values=[v.strip() for v in next(csv.reader([line],skipinitialspace=True))]
+            if '(col 1)' in line.lower():
+                header=[re.sub(r'\s*\(col\s+\d+\)','',v,flags=re.I).strip().lower() for v in values];continue
+            if not re.match(r'^Memory\d+',values[0],re.I):continue
+            if any(v.upper()=='NO DIMM' for v in values):continue
+            row=dict(zip(header,values)) if header and len(header)==len(values) else {'slot':values[0],'note':'字段格式未识别：'+line}
+            row.update(source=name,line=line_no);row.setdefault('note','')
+            rows.append(row)
+    return rows
