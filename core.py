@@ -7,7 +7,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta
 from functools import lru_cache
 
-VERSION = '1.4.6'
+VERSION = '1.4.7'
 TARGETS = {'current_event.txt', 'sensor_info.txt', 'fdm_output', 'maintenance_log',
            'RAID_Controller_Info.txt', 'SMARTAttribute', 'cpu_info', 'mem_info',
            'fan_info.txt', 'psu_info.txt', 'dump_log', 'time_zone.txt', 'SAS_Log',
@@ -233,6 +233,10 @@ def raid_parse(text):
         if item is not None:
             item[key] = val
     for disk in result['disks']:
+        disk['inventory_incomplete']=all(disk.get(k,'').strip().lower() in ('','n/a','unknown','na') for k in ('Model','Serial Number','Capacity'))
+        if disk['inventory_incomplete'] and disk.get('Health Status')=='Normal':
+            disk['Reported Health Status']='Normal'
+            disk['Health Status']='未判定（仅槽位记录）'
         members = [v for v in result['vds'] if v['controller'] == disk['controller']
                    and disk.get('ID') in re.split(r'[,\s]+', v.get('PD participating in LD (ID#)', ''))]
         disk['阵列'] = '; '.join('VD ' + v.get('Target ID', '?') + ' / ' + v.get('Type', '?') + ' / ' + v.get('State', '?') for v in members) \
@@ -343,11 +347,16 @@ def parse(path, days=7):
             add('缺项' if v.get('State') in ('N/A', None) else '当前', '存储',
                 'VD ' + v.get('Target ID', '?') + ' 状态 ' + v.get('State', '未提供'), source('RAID_Controller_Info.txt'), v['line'])
     for d in raid['disks']:
-        if d.get('Health Status') not in ('Normal', None, 'N/A'):
+        if d.get('inventory_incomplete'):
+            add('缺项','硬盘',d.get('Device Name','')+' 仅有槽位记录，型号、序列号和容量未提供，不能确认在位及健康状态',source('RAID_Controller_Info.txt'),d['line'])
+        if d.get('Health Status') not in ('Normal', None, 'N/A', '未判定（仅槽位记录）'):
             add('当前', '硬盘', d.get('Device Name', '') + ' 健康状态 ' + d['Health Status'], source('RAID_Controller_Info.txt'), d['line'])
         if d.get('Firmware State', '').upper() in ('FAILED', 'OFFLINE', 'UNCONFIGURED BAD'):
             add('当前', '硬盘', d.get('Device Name', '') + ' ' + d['Firmware State'], source('RAID_Controller_Info.txt'), d['line'])
-    h['components']['存储'] = f"{len(raid['disks'])}盘 / {len(raid['vds'])}卷" if raid['disks'] else '状态缺失'
+    known_disks=sum(not d.get('inventory_incomplete') for d in raid['disks'])
+    missing_disks=len(raid['disks'])-known_disks
+    h['components']['存储'] = f'{known_disks}盘 / {len(raid["vds"])}卷' if raid['disks'] else '状态缺失'
+    if missing_disks:h['components']['存储']+=f'；{missing_disks}个槽位信息不完整'
 
     for component, file, sep in [('CPU', 'cpu_info', ','), ('内存', 'mem_info', ','), ('风扇', 'fan_info.txt', '|'), ('电源', 'psu_info.txt', '|')]:
         text = get(file)
@@ -356,10 +365,20 @@ def parse(path, days=7):
             vals = [x.strip() for x in line.split(sep)]
             valid = (component == 'CPU' and line.strip().startswith('Cpu')) \
                 or (component == '内存' and line.strip().startswith('Memory') and 'NO DIMM' not in line) \
-                or (component == '风扇' and line.startswith('Fan Module')) \
+                or (component == '风扇' and bool(re.match(r'^Fan(?: Module|\d+)',line.strip()))) \
                 or (component == '电源' and bool(vals and vals[0].isdigit()))
             if valid:
                 rows.append((ln, vals))
+        if component == '内存':
+            inventory=memory_inventory({file:text})
+            unknown=[r for r in inventory if inventory_presence(r)=='unknown']
+            if unknown:
+                add('缺项','内存',f'{len(unknown)}个内存槽位信息不完整，不能确认在位或健康状态',source(file),unknown[0]['line'])
+            for r in unknown:
+                if r.get('health','').lower() not in ('ok','unknown','n/a','','未判定'):
+                    add('当前','内存',r.get('dimm name',r.get('slot',''))+' '+r['health'],source(file),r['line'])
+            known_lines={r['line'] for r in inventory if inventory_presence(r)=='present'}
+            rows=[(ln,v) for ln,v in rows if ln in known_lines]
         h['components'][component] = f'{len(rows)}个在位' if rows else '缺项'
         if not rows:
             add('缺项', component, '未取得有效部件清单', source(file))
@@ -369,7 +388,7 @@ def parse(path, days=7):
             if component in ('CPU', '电源') and len(v) > 1 and v[1] != 'present':
                 add('当前', component, v[0] + ' ' + v[1], source(file), ln)
         if component == '风扇':
-            speeds = [float(v[3]) for _, v in rows if len(v) > 3 and re.fullmatch(r'\d+(?:\.\d+)?', v[3])]
+            speeds = [speed for _,v in rows if len(v)>3 for speed in fan_speeds(v[3])]
             if speeds and not any(speeds):
                 add('缺项', '风扇', '全部风扇0转，需确认主机电源状态，不能直接判故障', source(file), rows[0][0])
             elif speeds and min(speeds) == 0:
@@ -630,6 +649,19 @@ def export(result, directory):
     return out / '硬件巡检报告.html'
 
 
+def inventory_presence(row):
+    """Unknown inventory is neither a populated healthy DIMM nor a proven empty slot."""
+    if any(str(v).strip().upper()=='NO DIMM' for v in row.values()): return 'empty'
+    unknown={'', 'unknown', 'n/a', 'na', '未提供'}
+    fields=('size','sn','part number','manufacturer')
+    if all(str(row.get(k,'')).strip().lower() in unknown for k in fields): return 'unknown'
+    return 'present'
+
+
+def fan_speeds(value):
+    return [float(v.strip()) for v in value.split('/') if re.fullmatch(r'\d+(?:\.\d+)?',v.strip())]
+
+
 def hardware_details(texts, filename):
     """Render header-labelled inventory without guessing undocumented column positions."""
     labels = {'slot':'槽位', 'presence':'在位状态', 'version':'型号', 'processor id':'处理器ID',
@@ -644,7 +676,7 @@ def hardware_details(texts, filename):
     sections=[]
     for name,text in texts.items():
         if name.replace('\\','/').rsplit('/',1)[-1] != filename:continue
-        header=None;entries=[];empty=[]
+        header=None;entries=[];empty=[];unknown=[]
         for line_no,line in enumerate(text.splitlines(),1):
             if not line.strip():continue
             row=next(csv.reader([line],skipinitialspace=True));row=[v.strip() for v in row]
@@ -654,10 +686,13 @@ def hardware_details(texts, filename):
             if not header or len(header)!=len(row):
                 entries.append(f'第{line_no}行（字段格式未识别，保留原文）：\n'+line);continue
             values=dict(zip(header,row))
-            if filename=='mem_info' and any(v.upper()=='NO DIMM' for v in row):
+            if filename=='mem_info' and inventory_presence(values)=='unknown':
+                unknown.append((values.get('dimm name') or row[0])+'（原始健康字段：'+values.get('health','未提供')+'）');continue
+            if filename=='mem_info' and inventory_presence(values)=='empty':
                 empty.append(values.get('dimm name') or row[0]);continue
             entries.append('\n'.join(labels.get(k,k)+'：'+(v or '未提供') for k,v in zip(header,row))+f'\n依据：第{line_no}行')
         detail='\n\n'.join(entries) or '未取得有效部件清单。'
+        if unknown:detail+='\n\n信息不完整的槽位（不计入在位数量，不能判定健康）：'+ '、'.join(unknown)
         if empty:detail+='\n\n空槽位（日志标记NO DIMM）：'+ '、'.join(empty)
         sections.append('来源：'+name+'\n\n'+detail)
     return '\n\n'.join(sections) or ('未取得CPU清单。' if filename=='cpu_info' else '未取得内存清单。')
@@ -676,6 +711,9 @@ def memory_inventory(texts):
             if not re.match(r'^Memory\d+',values[0],re.I):continue
             if any(v.upper()=='NO DIMM' for v in values):continue
             row=dict(zip(header,values)) if header and len(header)==len(values) else {'slot':values[0],'note':'字段格式未识别：'+line}
+            if inventory_presence(row)=='unknown':
+                if row.get('health','').lower() in ('ok','unknown','n/a',''):row['health']='未判定'
+                row['note']=(row.get('note','')+'；槽位信息不完整，不能确认在位；不计入在位内存数量').lstrip('；')
             row.update(source=name,line=line_no);row.setdefault('note','')
             rows.append(row)
     return rows

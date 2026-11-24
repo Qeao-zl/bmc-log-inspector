@@ -22,16 +22,16 @@
 ## 下载
 
 - 最新版本：[Releases](https://github.com/Qeao-zl/bmc-log-inspector/releases/latest)
-- v1.4.6 便携版：[ServerLogInspector_v1.4.6_portable.zip](https://github.com/Qeao-zl/bmc-log-inspector/releases/download/v1.4.6/ServerLogInspector_v1.4.6_portable.zip)
+- v1.4.7 便携版：[ServerLogInspector_v1.4.7_portable.zip](https://github.com/Qeao-zl/bmc-log-inspector/releases/download/v1.4.7/ServerLogInspector_v1.4.7_portable.zip)
 
 下载后校验：
 
 ```powershell
-Get-FileHash .\ServerLogInspector_v1.4.6_portable.zip -Algorithm SHA256
+Get-FileHash .\ServerLogInspector_v1.4.7_portable.zip -Algorithm SHA256
 # 与同版本发布页的 SHA256SUMS.txt 核对
 ```
 
-v1.4.0 如出现 `bad ipady value "-4"` 启动错误，请完整解压 v1.4.6 到新目录，勿混用旧版 EXE 和 `_internal`。
+v1.4.0 如出现 `bad ipady value "-4"` 启动错误，请完整解压 v1.4.7 到新目录，勿混用旧版 EXE 和 `_internal`。
 
 便携版解压即用，无需安装 Python；单文件版构建说明见[构建](#构建)。
 
@@ -57,7 +57,7 @@ v1.4.0 如出现 `bad ipady value "-4"` 启动错误，请完整解压 v1.4.6 �
 
 ### 使用发布包（Windows）
 
-1. 从 Releases 下载 `ServerLogInspector_v1.4.6_portable.zip`（或按[构建](#构建)自行打包）。
+1. 从 Releases 下载 `ServerLogInspector_v1.4.7_portable.zip`（或按[构建](#构建)自行打包）。
 2. 解压后运行 `ServerLogInspector\ServerLogInspector.exe`，无需安装 Python，无需管理员权限。
 3. 选择包含 `LogCollect_*` 文件夹的目录，或直接多选采集包。
 4. 左侧列表固定可见，默认先显示故障或警告设备。可点击列表、使用右侧服务器下拉框或上一台／下一台切换；支持搜索IP、序列号和型号。
@@ -276,7 +276,7 @@ CPU与内存：右侧新增CPU、内存标签，逐项查看配置和日志来�
 导出新增“内存明细.csv”：每条在位内存一行，包含服务器地址与序列号、槽位、型号、容量、速率、内存序列号、固件及健康状态，附日志来源。空槽位不作为在位内存导出，缺失或未知格式会明确标注。
 
 
-x86 / AMI LCOC 支持（v1.4.6）
+x86 / AMI LCOC 支持（v1.4.7）
 支持本次验证的 HUAQIN P6220 LCOC TAR采集包，包括.gz及无扩展名文件；其他x86厂商格式尚未验证。
 通过FRU真实序列号区分同BMC地址设备；重复采集合并，展示最新采集时点。
 内存可纠正ECC显示黄色；明确不可纠正ECC或电源硬件失败显示红色。电源输入异常显示黄色，不直接认定电源模块损坏。
@@ -285,3 +285,6 @@ CPU、内存清单来自BIOS缓存，不以缓存Health=OK覆盖当前告警。M
 未取得RAID物理盘、阵列状态时明确显示数据缺项；USB设备不当作业务硬盘。
 采集时间取文件名，时区尚未核验；2000年等时钟异常事件保留原始时间，不认定为近期故障。
 仅读取硬件日志白名单，不加载包内密钥、账户等配置。公开仓库与软件包不包含客户日志。
+
+
+v1.4.7：补充XFUSION x86 LogCollect格式兼容。支持Fan1 Front/Rear双转子转速；内存及直通盘仅有槽位、缺少有效资产信息时标记数据不完整，不计入确认在位数量，不将默认OK/Normal作为健康结论。明确故障字段仍保留。未知槽位保留在导出清单中并注明，便于追溯。
