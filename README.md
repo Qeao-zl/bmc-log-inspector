@@ -198,6 +198,8 @@ python -m PyInstaller --noconfirm --clean --onefile --windowed --name ServerLogI
 ├── smoke_ui.py             # 界面冒烟脚本
 ├── alarm_rules.json        # 告警规则
 ├── docs/
+│   ├── CODE_SIGNING.md     # SmartScreen 与代码签名说明
+│   ├── RELEASE_NOTES_v1.1.0.md
 │   └── VERIFICATION.md     # 验证记录
 ├── CHANGELOG.md
 ├── LICENSE
@@ -209,6 +211,18 @@ python -m PyInstaller --noconfirm --clean --onefile --windowed --name ServerLogI
 - 工具仅在本机读取文件，不联网、不上传、不修改服务器。
 - 日志中的命令不会被解析执行；压缩包不会被整体解压到磁盘。
 - 导出的 CSV/JSON 包含 BMC 地址、服务器序列号和硬盘序列号，请按内部数据要求保管，不要连同真实采集包提交到公开仓库。
+
+## 常见问题
+
+### 首次运行提示“Windows 已保护你的电脑”
+
+这是 Windows SmartScreen 对未签名、暂无下载信誉的程序的提示，不是病毒告警。处理方式：
+
+- 解压前：右键下载的 zip → 属性 → 勾选“解除锁定” → 确定，再解压；
+- 已解压：`Get-ChildItem .\ServerLogInspector -Recurse | Unblock-File`；
+- 单次运行：点击“更多信息”→“仍要运行”。
+
+对外分发建议使用 Authenticode 代码签名，具体方案和命令见 [docs/CODE_SIGNING.md](docs/CODE_SIGNING.md)。
 
 ## 贡献
 
