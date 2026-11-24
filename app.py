@@ -12,7 +12,7 @@ class App(tk.Tk):
         from view import build
         build(self,VERSION)
     def texttab(self,name):
-        frame=ttk.Frame(self.tabs);self.tabs.add(frame,text=name);text=ScrolledText(frame,wrap='word',font=('Microsoft YaHei UI',10),relief='flat',borderwidth=0,padx=14,pady=16,spacing1=3,spacing3=6);text.pack(fill='both',expand=True);return text
+        frame=ttk.Frame(self.tabs);self.tabs.add(frame,text=name);text=ScrolledText(frame,wrap='word',font=('Microsoft YaHei UI',10),relief='flat',borderwidth=0,padx=7,pady=6,spacing1=1,spacing3=3);text.pack(fill='both',expand=True);return text
     def put(self,widget,text):widget.configure(state='normal');widget.delete('1.0','end');widget.insert('1.0',text);widget.configure(state='disabled')
     def folder(self):
         p=filedialog.askdirectory(title='选择日志目录')
@@ -59,13 +59,14 @@ class App(tk.Tk):
             h=self.result['hosts'][i]
             if self.query.get().lower() not in (h['ip']+' '+h['sn']+' '+h.get('model','')+' '+h.get('vendor','')).lower():continue
             if self.filter.get() not in ('全部',h['status']):continue
-            self.tree.insert('', 'end',iid=str(i),values=[h['ip'],h.get('model',''),h['status'],h.get('problem_summary','')],tags=(h['status'],))
+            self.tree.insert('', 'end',iid=str(i),values=[h['ip'],h['status'],h.get('problem_summary','')],tags=(h['status'],))
         visible=self.tree.get_children()
         self.visible_count.set(str(len(visible))+' / '+str(len(self.result['hosts']))+' 台')
         if not visible:
             self.empty.configure(text='没有符合条件的设备\n\n调整搜索词或状态筛选');self.empty.place(relx=.5,rely=.4,anchor='center')
             self.selected=None;self.host_choice.set('');self.device_heading.configure(text='没有符合条件的设备',background='#EDF1F5',foreground='#233247')
-            for widget in (self.summary,self.disk,self.past,self.raw):self.put(widget,'没有符合条件的设备。')
+            self.identity.set('未选择设备');self.alert_count.set('没有符合条件的设备');self.alert_tree.delete(*self.alert_tree.get_children())
+            for widget in (self.summary,self.info,self.disk,self.past,self.raw):self.put(widget,'没有符合条件的设备。')
             self.rawname.set('');self.rawchoose['values']=[]
         else:
             selected_id=next((str(i) for i,h in enumerate(self.result['hosts']) if h is self.selected and str(i) in visible),visible[0])
@@ -89,13 +90,32 @@ class App(tk.Tk):
         h=self.result['hosts'][int(selection[0])];self.selected=h
         self.host_picker.current(int(selection[0]))
         bg,fg={'确定故障':('#FECACA','#991B1B'),'警告':('#FEF08A','#713F12'),'数据缺项':('#E5E7EB','#374151')}.get(h['status'],('#EDF1F5','#233247'))
-        self.device_heading.configure(text='当前服务器：'+h['ip']+'\n本机结论：'+h['status'],background=bg,foreground=fg)
+        self.device_heading.configure(text=h['ip']+'    本机结论：'+h['status'],background=bg,foreground=fg)
+        self.identity.set('型号：'+(h.get('model') or '未识别')+'    序列号：'+h['sn']+'\n采集时间：'+h['collected'])
         def describe(items):return '\n\n'.join(f'【{x.get("severity",x["level"])} / {x["level"]}】{x["message"]}\n依据：{x["file"]} 第{x["line"]}行\n{x["evidence"]}' for x in items)
         issue=describe(h['findings']) or '当前服务器 '+h['ip']+'：已识别项目未见当前异常。'
         other=sum(x is not h and x['status'] in ('警告','确定故障') for x in self.result['hosts'])
         if not h['findings'] and other:issue+='\n本批次另有 '+str(other)+' 台设备存在故障或警告。点击顶部对应统计可切换查看。'
-        self.put(self.summary,issue+f'\n\n设备资料\n序列号：{h["sn"]}\n型号：{h.get("model") or "未识别"}    厂商：{h.get("vendor") or "未识别"}\nBMC地址来源：{h.get("ip_source","")}    序列号来源：{h.get("sn_source","")}\n采集时间：{h["collected"]}（{h["time_basis"]}）\n采集包：{h["source"]}\n\n部件快照（独立于近期日志记录）\n'+ '\n'.join(k+'：'+v for k,v in h['components'].items()))
+        self.put(self.info,f'设备资料\nBMC地址：{h["ip"]}\n序列号：{h["sn"]}\n型号：{h.get("model") or "未识别"}    厂商：{h.get("vendor") or "未识别"}\nBMC地址来源：{h.get("ip_source","")}    序列号来源：{h.get("sn_source","")}\n采集时间：{h["collected"]}（{h["time_basis"]}）\n采集包：{h["source"]}\n\n部件快照（独立于近期日志记录）\n'+ '\n'.join(k+'：'+v for k,v in h['components'].items()))
+        self.alert_tree.delete(*self.alert_tree.get_children())
+        self.alert_count.set('本机检查事项 '+str(len(h['findings']))+' 项；点击一行查看完整依据' if h['findings'] else '本机未发现当前异常记录')
+        for index,item in enumerate(h['findings']):
+            severity=item.get('severity',item['level'])
+            self.alert_tree.insert('','end',iid=str(index),values=[severity,item['component'],item['message'].split('；')[0]],tags=(severity,))
+        if h['findings']:
+            self.alert_tree.selection_set('0');self.show_finding()
+        else:self.put(self.summary,issue)
         self.put(self.past,describe(h['history']) or '未识别到需展示的历史记录。')
+        self.put(self.disk,'\n\n'.join('\n'.join(f'{k}：{d.get(k,"未提供")}' for k in ['controller','Device Name','Model','Capacity','Serial Number','Firmware Version','Health Status','Firmware State','阵列','Power-On Hours','Remnant Media Wearout','Media Error Count','Prefail Error Count']) for d in h['disks']) or '未取得物理盘清单。')
+        names=sorted(h['texts']);self.rawchoose['values']=names;self.rawname.set(names[0] if names else '');self.showraw()
+    def show_finding(self,event=None):
+        if not self.selected:return
+        selection=self.alert_tree.selection()
+        if not selection:return
+        index=int(selection[0])
+        if index>=len(self.selected['findings']):return
+        item=self.selected['findings'][index]
+        self.put(self.summary,f'【{item.get("severity",item["level"])} / {item["level"]}】{item["message"]}\n\n依据：{item["file"]} 第{item["line"]}行\n\n{item["evidence"]}')
         for label,bg,fg in [('确定故障','#FECACA','#991B1B'),('警告','#FEF08A','#713F12')]:
             self.summary.tag_configure(label,background=bg,foreground=fg)
             start='1.0'
@@ -103,8 +123,6 @@ class App(tk.Tk):
                 found=self.summary.search('【'+label,start,stopindex='end')
                 if not found:break
                 self.summary.tag_add(label,found,found+' lineend');start=found+' +1line'
-        self.put(self.disk,'\n\n'.join('\n'.join(f'{k}：{d.get(k,"未提供")}' for k in ['controller','Device Name','Model','Capacity','Serial Number','Firmware Version','Health Status','Firmware State','阵列','Power-On Hours','Remnant Media Wearout','Media Error Count','Prefail Error Count']) for d in h['disks']) or '未取得物理盘清单。')
-        names=sorted(h['texts']);self.rawchoose['values']=names;self.rawname.set(names[0] if names else '');self.showraw()
     def showraw(self):
         if self.selected:self.put(self.raw,'\n'.join(f'{i:6}  {l}' for i,l in enumerate(self.selected['texts'].get(self.rawname.get(),'').splitlines(),1)))
     def errors(self):messagebox.showinfo('读取失败',json.dumps(self.result['errors'],ensure_ascii=False,indent=2) if self.result and self.result['errors'] else '没有读取失败记录。')
@@ -120,7 +138,12 @@ class App(tk.Tk):
     def close(self):self.stop.set();self.destroy()
 
 if __name__=='__main__':
-    parser=argparse.ArgumentParser();parser.add_argument('--scan');parser.add_argument('--out');parser.add_argument('--days',type=int,default=7);args=parser.parse_args()
+    parser=argparse.ArgumentParser();parser.add_argument('--scan');parser.add_argument('--out');parser.add_argument('--days',type=int,default=7);parser.add_argument('--self-test-ui',metavar='RESULT_JSON');args=parser.parse_args()
+    if args.self_test_ui:
+        from smoke_ui import run
+        run(App)
+        Path(args.self_test_ui).write_text(json.dumps({'version':VERSION,'gui':'passed','selection':'passed','layout':'passed','alerts':'passed'}),encoding='utf8')
+        sys.exit(0)
     if args.scan:
         if not args.out:parser.error('--scan需要--out')
         r=scan(discover(args.scan),args.days);export(r,args.out)

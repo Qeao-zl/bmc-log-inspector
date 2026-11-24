@@ -15,18 +15,22 @@
 ## 下载
 
 - 最新版本：[Releases](https://github.com/Qeao-zl/bmc-log-inspector/releases/latest)
-- v1.3.1 便携版：[ServerLogInspector_v1.3.1_portable.zip](https://github.com/Qeao-zl/bmc-log-inspector/releases/download/v1.3.1/ServerLogInspector_v1.3.1_portable.zip)
+- v1.4.1 便携版：[ServerLogInspector_v1.4.1_portable.zip](https://github.com/Qeao-zl/bmc-log-inspector/releases/download/v1.4.1/ServerLogInspector_v1.4.1_portable.zip)
 
 下载后校验：
 
 ```powershell
-Get-FileHash .\ServerLogInspector_v1.3.1_portable.zip -Algorithm SHA256
-# 4fc4ec2fb630b8159aedd170f360077f9e9f8a87765352c5ec77e30da741183c
+Get-FileHash .\ServerLogInspector_v1.4.1_portable.zip -Algorithm SHA256
+# 与同版本发布页的 SHA256SUMS.txt 核对
 ```
+
+v1.4.0 如出现 `bad ipady value "-4"` 启动错误，请完整解压 v1.4.1 到新目录，勿混用旧版 EXE 和 `_internal`。
 
 便携版解压即用，无需安装 Python；单文件版构建说明见[构建](#构建)。
 
 ## 功能
+
+- **紧凑界面**：顶部保留两行操作栏，左侧设备列表、右侧告警和设备信息；告警表按部件列出问题，点击查看原文依据。设备型号、序列号和采集时间固定可见。
 
 - **身份识别**：BMC 地址取自 BMC 网口配置，序列号取自 FRU；采集包改名、移动后仍可识别。
 - **硬件状态**：活动告警、传感器、CPU、内存、RAID 控制器/逻辑盘/物理盘、电源、风扇。
@@ -41,7 +45,7 @@ Get-FileHash .\ServerLogInspector_v1.3.1_portable.zip -Algorithm SHA256
 
 ### 使用发布包（Windows）
 
-1. 从 Releases 下载 `ServerLogInspector_v1.3.1_portable.zip`（或按[构建](#构建)自行打包）。
+1. 从 Releases 下载 `ServerLogInspector_v1.4.1_portable.zip`（或按[构建](#构建)自行打包）。
 2. 解压后运行 `ServerLogInspector\ServerLogInspector.exe`，无需安装 Python，无需管理员权限。
 3. 选择包含 `LogCollect_*` 文件夹的目录，或直接多选采集包。
 4. 左侧列表固定可见，默认先显示故障或警告设备。可点击列表、使用右侧服务器下拉框或上一台／下一台切换；支持搜索IP、序列号和型号。
@@ -154,7 +158,20 @@ python app.py --scan X:\LogCollect --out X:\巡检结果 --days 7
 
 ## 构建
 
-安装构建依赖后，运行 `python build_portable.py` 可生成包含配置、说明和许可证的便携ZIP。
+推荐通过以下命令生成发布包：
+
+```powershell
+python -m pip install -r requirements-dev.txt
+python build_portable.py
+```
+
+构建使用独立缓存，执行单元测试和源码界面测试后打包，再解压最终 ZIP、实际启动 EXE 界面验证设备切换、告警及缩放；全部通过才生成 `dist/SHA256SUMS.txt`。`BUILD_INFO.json` 记录版本及源码摘要。
+
+可单独运行成品界面自检：
+
+```powershell
+.\ServerLogInspector.exe --self-test-ui ui-result.json
+```
 
 便携版（推荐，启动不需要解压临时文件）：
 
