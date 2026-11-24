@@ -557,6 +557,16 @@ def export(result, directory):
                                                              'Firmware Version', 'Health Status', '阵列',
                                                              'Power-On Hours', 'Remnant Media Wearout')]))
 
+    with (out / '内存明细.csv').open('w', encoding='utf-8-sig', newline='') as f:
+        w=csv.writer(f)
+        w.writerow(['BMC地址','服务器型号','服务器序列号','采集时间','槽位','DIMM名称','位置','厂商','内存型号','容量','类型','标称速率','当前速率','内存序列号','固件版本','Rank','位宽','健康状态','日志来源','行号','解析备注'])
+        keys=('slot','dimm name','dimm location','manufacturer','part number','size','memory type','speed','current speed','sn','firmware version','rank','bit width','health','source','line','note')
+        for h in result['hosts']:
+            rows=memory_inventory(h.get('texts',{}))
+            if not rows: rows=[{'note':'未取得在位内存清单'}]
+            for row in rows:
+                w.writerow(map(safe,[h['ip'],h.get('model',''),h['sn'],h['collected']]+[row.get(k,'未提供') for k in keys]))
+
     e = lambda v: html.escape(str(v))
     counts = defaultdict(int)
     for h in result['hosts']:
@@ -641,3 +651,21 @@ def hardware_details(texts, filename):
         if empty:detail+='\n\n空槽位（日志标记NO DIMM）：'+ '、'.join(empty)
         sections.append('来源：'+name+'\n\n'+detail)
     return '\n\n'.join(sections) or ('未取得CPU清单。' if filename=='cpu_info' else '未取得内存清单。')
+
+
+def memory_inventory(texts):
+    rows=[]
+    for name,text in texts.items():
+        if name.replace('\\','/').rsplit('/',1)[-1]!='mem_info':continue
+        header=None
+        for line_no,line in enumerate(text.splitlines(),1):
+            if not line.strip():continue
+            values=[v.strip() for v in next(csv.reader([line],skipinitialspace=True))]
+            if '(col 1)' in line.lower():
+                header=[re.sub(r'\s*\(col\s+\d+\)','',v,flags=re.I).strip().lower() for v in values];continue
+            if not re.match(r'^Memory\d+',values[0],re.I):continue
+            if any(v.upper()=='NO DIMM' for v in values):continue
+            row=dict(zip(header,values)) if header and len(header)==len(values) else {'slot':values[0],'note':'字段格式未识别：'+line}
+            row.update(source=name,line=line_no);row.setdefault('note','')
+            rows.append(row)
+    return rows
