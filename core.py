@@ -1,12 +1,13 @@
 """Offline LogCollect parser. No network access and no archive extraction to disk."""
 from pathlib import Path
-import csv, html, io, json, os, re, sys, tarfile, zipfile
+import csv, html, io, json, os, re, sys, tarfile, zipfile, gzip
+from lcoc import allowed_member, parse_lcoc
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta
 from functools import lru_cache
 
-VERSION = '1.4.5'
+VERSION = '1.4.6'
 TARGETS = {'current_event.txt', 'sensor_info.txt', 'fdm_output', 'maintenance_log',
            'RAID_Controller_Info.txt', 'SMARTAttribute', 'cpu_info', 'mem_info',
            'fan_info.txt', 'psu_info.txt', 'dump_log', 'time_zone.txt', 'SAS_Log',
@@ -62,11 +63,16 @@ def read_archive(path):
                 if budget[0] > MAX_TOTAL:
                     raise ValueError('采集包解压数据超过2GB安全上限')
                 name = m.name.replace('\\', '/')
-                if name.rsplit('/', 1)[-1] not in TARGETS:
+                if name.rsplit('/', 1)[-1] not in TARGETS and not allowed_member(name):
                     continue
                 if m.size > MAX_MEMBER:
                     raise ValueError('日志文件超过64MB安全上限: ' + name)
-                texts[prefix + name] = decode(t.extractfile(m).read(MAX_MEMBER + 1))
+                data = t.extractfile(m).read(MAX_MEMBER + 1)
+                if name.endswith('inventory.json.gz'):
+                    with gzip.GzipFile(fileobj=io.BytesIO(data)) as gz:
+                        data = gz.read(MAX_MEMBER + 1)
+                    if len(data) > MAX_MEMBER: raise ValueError('inventory超过64MB')
+                texts[prefix + name] = decode(data)
 
     if str(path).lower().endswith('.zip'):
         with zipfile.ZipFile(path) as z:
@@ -245,6 +251,10 @@ def _component_of(line):
 def parse(path, days=7):
     path = Path(path)
     texts = read_archive(path)
+    if any(k.endswith("LCOC/FRU_Data") for k in texts):
+        h = parse_lcoc(texts, path, days)
+        classify(h)
+        return h
 
     def key_for(suffix, prefer=''):
         cands = [k for k in texts if k == suffix or k.endswith('/' + suffix)]
@@ -450,12 +460,12 @@ def _looks_like_package(path):
                         return True
                     if member.endswith(('.tar.gz', '.tgz', '.tar')):
                         return True
-        elif name.endswith(('.tar.gz', '.tgz', '.tar')):
+        elif name.endswith(('.gz', '.tgz', '.tar')) or not path.suffix:
             with tarfile.open(path, 'r|*') as t:
                 for i, m in enumerate(t):
-                    if m.name.replace('\\', '/').startswith('dump_info/'):
+                    if m.name.replace('\\', '/').startswith('dump_info/') or m.name.endswith('LCOC/FRU_Data'):
                         return True
-                    if i > 60:
+                    if i > 1024:
                         break
     except (OSError, tarfile.TarError, zipfile.BadZipFile):
         return False
@@ -472,7 +482,7 @@ def discover(folder):
         if any(part in skip for part in p.parts):
             continue
         name = p.name.lower()
-        if not name.endswith(('.zip', '.tar.gz', '.tgz', '.tar')):
+        if p.suffix and not name.endswith(('.zip', '.gz', '.tgz', '.tar')):
             continue
         try:
             resolved = p.resolve()

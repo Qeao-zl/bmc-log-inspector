@@ -18,7 +18,7 @@ class App(tk.Tk):
         p=filedialog.askdirectory(title='选择日志目录')
         if p:self.start(p,True)
     def files(self):
-        p=filedialog.askopenfilenames(title='选择服务器采集包',filetypes=[('采集包','*.zip *.tar.gz *.tgz *.tar'),('全部文件','*.*')])
+        p=filedialog.askopenfilenames(title='选择服务器采集包',filetypes=[('采集包','*.zip *.gz *.tgz *.tar'),('全部文件','*.*')])
         if p:self.start(list(p),False)
     def start(self,paths,isfolder):
         if self.busy:return
