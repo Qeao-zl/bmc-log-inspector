@@ -2,12 +2,13 @@
 from pathlib import Path
 import csv, html, io, json, os, re, sys, tarfile, zipfile, gzip
 from lcoc import allowed_member, parse_lcoc
+from hdm import read_hdm, parse_hdm
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta
 from functools import lru_cache
 
-VERSION = '1.4.7'
+VERSION = '1.4.8'
 TARGETS = {'current_event.txt', 'sensor_info.txt', 'fdm_output', 'maintenance_log',
            'RAID_Controller_Info.txt', 'SMARTAttribute', 'cpu_info', 'mem_info',
            'fan_info.txt', 'psu_info.txt', 'dump_log', 'time_zone.txt', 'SAS_Log',
@@ -254,7 +255,12 @@ def _component_of(line):
 
 def parse(path, days=7):
     path = Path(path)
+    if path.suffix.lower() in ('.ahs','.tzz'):
+        raise ValueError('已识别'+('HPE AHS' if path.suffix.lower()=='.ahs' else 'Lenovo XCC TZZ')+'格式；当前版本尚不支持可靠解码，请提供同设备的文本/CSV/HTML服务日志；未作健康判断')
+    if path.suffix.lower() in ('.7z','.sds'):
+        h=parse_hdm(read_hdm(path),path,days);classify(h);return h
     texts = read_archive(path)
+    if not texts:raise ValueError('未识别受支持的硬件日志结构，未作健康判断')
     if any(k.endswith("LCOC/FRU_Data") for k in texts):
         h = parse_lcoc(texts, path, days)
         classify(h)
@@ -501,7 +507,7 @@ def discover(folder):
         if any(part in skip for part in p.parts):
             continue
         name = p.name.lower()
-        if p.suffix and not name.endswith(('.zip', '.gz', '.tgz', '.tar')):
+        if p.suffix and not name.endswith(('.zip', '.gz', '.tgz', '.tar', '.7z', '.sds', '.tzz', '.ahs')):
             continue
         try:
             resolved = p.resolve()
@@ -509,7 +515,7 @@ def discover(folder):
                 continue
         except OSError:
             pass
-        if name.startswith('datacollect_') or _looks_like_package(p):
+        if name.endswith(('.7z','.sds','.tzz','.ahs')) or name.startswith('datacollect_') or _looks_like_package(p):
             found.append(p)
     return sorted(found)
 
