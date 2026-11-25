@@ -287,9 +287,8 @@ class App(tk.Tk):
         status=(f'【{severity or alert["level"]}】{alert["message"]}' if alert else part.state)
         bg,fg=SEVERITY.get(severity,('#EDF2FA','#17243B'))
         self.part_status.configure(text=status,background=bg,foreground=fg)
+        self.draw_part_status()
         head=f'{part.name}   ·   {part.state}'
-        if alert:
-            head+=f'\n{status}'
         self.put(self.part_detail,head+'\n\n'+fields+source)
         texts=self.selected.get('texts',{}) if self.selected else {}
         if alert and alert['file'] in texts:
@@ -298,9 +297,24 @@ class App(tk.Tk):
         else:
             self.part_source.configure(text='查看来源')
             self.set_source_button(self.part_source,part.file,part.line)
-        self.part_popup.deiconify()
-        self.part_popup.lift()
-        self.part_detail.focus_set()
+        self.part_focus_return=self.part_tiles[index]
+        dialog=self.part_popup
+        if dialog.state()=='withdrawn':
+            width=min(640,self.winfo_width())
+            height=min(520,self.winfo_height())
+            x=self.winfo_rootx()+(self.winfo_width()-width)//2
+            y=self.winfo_rooty()+(self.winfo_height()-height)//2
+            dialog.geometry(f'{width}x{height}{x:+d}{y:+d}')
+        dialog.deiconify()
+        dialog.lift()
+        # This is a direct response to selecting a tile, not background focus stealing.
+        self.part_close.focus_force()
+
+    def close_part(self):
+        self.part_popup.withdraw()
+        tile=getattr(self,'part_focus_return',None)
+        if tile and tile.winfo_exists():
+            tile.focus_set()
 
     def show_finding(self,event=None):
         s=self.alert_tree.selection()

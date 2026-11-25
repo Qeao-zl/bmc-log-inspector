@@ -8,6 +8,9 @@ def run(app_factory=None):
         from app import App
         app_factory = App
     app = app_factory()
+    if app.tk.call('tk','windowingsystem')=='win32':
+        assert app.part_popup.part_borderless and app.part_popup.overrideredirect()
+        assert app.part_popup.attributes('-transparentcolor').casefold()=='#f500ed'
     hosts = []
     for number, level, message in [(10, None, ''), (11, '近期', 'DIMM120 可纠正错误超阈值'), (12, '当前', 'Disk0 FAILED')]:
         host = dict(ip='192.0.2.10', sn=f'DEMO-{number}', model='Demo', vendor='Demo',
@@ -143,6 +146,9 @@ def run(app_factory=None):
             app.part_tiles[0].invoke(); app.update()
             assert app.part_popup.winfo_ismapped() and app.part_popup_heading.get().startswith(name)
             assert '故障' in app.part_status.cget('text')
+            app.part_close.invoke(); app.update()
+            assert not app.part_popup.winfo_ismapped()
+            app.part_tiles[0].invoke(); app.update()
             assert app.part_source.cget('text')=='查看告警原文'
             app.part_source.invoke();app.update()
             assert not app.part_popup.winfo_ismapped()

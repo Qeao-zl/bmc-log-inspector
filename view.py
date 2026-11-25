@@ -689,30 +689,98 @@ def build_inventory(app):
         return 'break'
     app.part_strip.bind('<Shift-MouseWheel>',wheel)
     ttk.Label(page,text='在位、空槽、数据缺项分别显示；缺项不当作正常。',style='Muted.TLabel').pack(anchor='w',pady=(14,0))
-    app.part_popup=tk.Toplevel(app)
-    app.part_popup.withdraw()
-    app.part_popup.title('硬件单件详情')
-    app.part_popup.transient(app)
-    app.part_popup.geometry('640x520')
-    app.part_popup.minsize(460,340)
-    app.part_popup.protocol('WM_DELETE_WINDOW',app.part_popup.withdraw)
-    app.part_popup.bind('<Escape>',lambda e:app.part_popup.withdraw())
-    app.part_popup.configure(bg=CANVAS)
-    pane=ttk.Frame(app.part_popup,style='White.TFrame',padding=15)
-    pane.pack(fill='both',expand=True,padx=12,pady=12)
+    build_part_dialog(app)
+
+
+def build_part_dialog(app):
+    """One visibly rounded dialog for every hardware category."""
+    popup=tk.Toplevel(app)
+    app.part_popup=popup
+    popup.withdraw()
+    popup.title('硬件单件详情')
+    popup.transient(app)
+    popup.geometry('640x520')
+    popup.minsize(460,340)
+    popup.protocol('WM_DELETE_WINDOW',app.close_part)
+    popup.bind('<Escape>',lambda e:app.close_part())
+
+    # Tk's Win32 color key removes the corner pixels from the actual window.
+    # Other platforms keep their native frame around the same rounded panel.
+    mask=CANVAS
+    popup.part_borderless=False
+    if popup.tk.call('tk','windowingsystem')=='win32':
+        key_color='#F500ED'
+        try:
+            popup.attributes('-transparentcolor',key_color)
+            popup.overrideredirect(True)
+        except tk.TclError:
+            pass
+        else:
+            mask=key_color
+            popup.part_borderless=True
+
+    shell=tk.Canvas(popup,bg=mask,highlightthickness=0,relief='flat',borderwidth=0)
+    shell.pack(fill='both',expand=True)
+    inset=0 if popup.part_borderless else 10
+    pane=ttk.Frame(shell,style='White.TFrame')
+    pane.place(x=inset+18,y=inset+15,relwidth=1,relheight=1,
+               width=-2*inset-36,height=-2*inset-34)
+    def paint_shell(event):
+        shell.delete('shape')
+        rounded(shell,inset+1,inset+1,event.width-inset-2,event.height-inset-2,24,
+                fill=SURFACE,outline='#C4D0E1',width=1,tags='shape')
+    shell.bind('<Configure>',paint_shell)
+
     toolbar=ttk.Frame(pane,style='White.TFrame')
-    toolbar.pack(fill='x',pady=(0,9))
+    toolbar.pack(fill='x',pady=(0,12))
     heading=ttk.Frame(toolbar,style='White.TFrame')
     heading.pack(side='left',fill='x',expand=True)
-    ttk.Label(heading,text='硬件详情',style='Muted.TLabel').pack(anchor='w')
+    eyebrow=ttk.Label(heading,text='硬件详情',style='Muted.TLabel')
+    eyebrow.pack(anchor='w')
     app.part_popup_heading=tk.StringVar(value='未选择部件')
-    ttk.Label(heading,textvariable=app.part_popup_heading,style='DeviceTitle.TLabel').pack(anchor='w')
-    SoftButton(toolbar,text='关闭',command=app.part_popup.withdraw,width=58,height=32).pack(side='right',padx=(6,0))
-    app.part_source=SoftButton(toolbar,text='查看来源',state='disabled',width=108,height=32)
+    heading_label=ttk.Label(heading,textvariable=app.part_popup_heading,style='DeviceTitle.TLabel')
+    heading_label.pack(anchor='w')
+    app.part_close=SoftButton(toolbar,text='关闭',command=app.close_part,width=58,height=33)
+    app.part_close.pack(side='right',padx=(6,0))
+    app.part_source=SoftButton(toolbar,text='查看来源',state='disabled',width=108,height=33)
     app.part_source.pack(side='right')
-    app.part_status=tk.Label(pane,bg='#EFF3FA',fg=INK,font=(UI_FONT,10,'bold'),padx=11,pady=8,
-                            anchor='w',justify='left',wraplength=500)
-    app.part_status.pack(fill='x',pady=(0,9))
-    app.part_detail=ScrolledText(pane,wrap='word',font=(UI_FONT,11),relief='flat',
-                                 borderwidth=0,background='#F6F7FB',foreground=INK,padx=16,pady=11)
-    app.part_detail.pack(fill='both',expand=True)
+
+    if popup.part_borderless:
+        def start_drag(event):
+            popup.part_drag=(event.x_root-popup.winfo_x(),event.y_root-popup.winfo_y())
+        def drag(event):
+            x,y=popup.part_drag
+            popup.geometry(f'{event.x_root-x:+d}{event.y_root-y:+d}')
+        for area in (toolbar,heading,eyebrow,heading_label):
+            area.bind('<ButtonPress-1>',start_drag)
+            area.bind('<B1-Motion>',drag)
+
+    # Keep text selectable; the status and the detail surface both use rounded panels.
+    badge=tk.Canvas(pane,bg=SURFACE,highlightthickness=0,height=45)
+    badge.pack(fill='x',pady=(0,11))
+    app.part_status=tk.Label(badge,bg='#EFF3FA',fg=INK,font=(UI_FONT,10,'bold'),padx=0,pady=4,
+                             anchor='w',justify='left',wraplength=500)
+    app.part_status.place(x=11,rely=.5,anchor='w',relwidth=1,width=-22)
+    def draw_badge(event=None):
+        w=badge.winfo_width()
+        if w<10:return
+        app.part_status.configure(wraplength=max(50,w-28))
+        badge.configure(height=max(39,app.part_status.winfo_reqheight()+12))
+        badge.delete('shape')
+        rounded(badge,1,1,w-2,badge.winfo_height()-2,13,
+                fill=app.part_status.cget('background'),outline='',tags='shape')
+    app.draw_part_status=draw_badge
+    badge.bind('<Configure>',draw_badge)
+
+    detail_shell=tk.Canvas(pane,bg=SURFACE,highlightthickness=0)
+    detail_shell.pack(fill='both',expand=True)
+    detail_bg='#F5F7FB'
+    def draw_detail(event):
+        detail_shell.delete('shape')
+        rounded(detail_shell,1,1,event.width-2,event.height-2,16,
+                fill=detail_bg,outline='#E0E8F4',tags='shape')
+    detail_shell.bind('<Configure>',draw_detail)
+    app.part_detail=ScrolledText(detail_shell,wrap='word',font=(UI_FONT,11),relief='flat',
+                                 borderwidth=0,highlightthickness=0,background=detail_bg,foreground=INK,
+                                 padx=2,pady=2)
+    app.part_detail.frame.place(x=13,y=13,relwidth=1,relheight=1,width=-26,height=-26)
