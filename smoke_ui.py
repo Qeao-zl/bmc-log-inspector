@@ -115,6 +115,38 @@ def run(app_factory=None):
                     app.update(); time.sleep(.02)
                 assert not app.exporting and '导出完成' in app.progress_text.get()
                 open_browser.assert_called_once_with(target.as_uri())
+        # An HDM alarm can use the physical source line rather than the derived DIMM CSV line.
+        host=hosts[2]
+        host['texts'].update({
+            'static/hardware_info.ini':'[Memory Details: 0]\nSocket ID=DIMM A1\nSize=32768 MB\nStatus=Failed\n[Memory Details: 1]\nSocket ID=DIMM A2\nSize=32768 MB\nStatus=Normal\n[Power 1]\nPower Status=Power failure',
+            '派生清单（来源static/hardware_info.ini）/mem_info':'slot(col 1), dimm name(col 2), size(col 3), health(col 4)\nMemory0, DIMM A1, 32768 MB, Failed\nMemory1, DIMM A2, 32768 MB, Normal',
+            'RAID_Controller_Info.txt':'Physical drives\nID: 0\nFirmware State: Failed',
+        })
+        del host['texts']['mem_info']
+        del host['texts']['psu_info.txt']
+        host['disks'][0]['line']=2
+        host['findings']=[
+            dict(level='当前',component='内存',message='Memory failure',file='static/hardware_info.ini',line=1,evidence='Status=Failed'),
+            dict(level='当前',component='硬盘',message='Disk failed',file='RAID_Controller_Info.txt',line=2,evidence='Firmware State: Failed'),
+            dict(level='当前',component='电源',message='Power failure',file='static/hardware_info.ini',line=9,evidence='Power Status=Power failure'),
+        ]
+        classify(host)
+        app.part_host=None
+        app.tree.selection_set('2')
+        app.select()
+        for group,name in [('内存','DIMM A1'),('硬盘','Slot 04'),('电源','Power 1')]:
+            app.open_hardware(group)
+            assert app.part_tiles[0].cget('severity')=='故障'
+            if group=='内存':
+                assert app.part_tiles[1].cget('severity') is None
+                assert '在位' in app.part_tiles[1].cget('text')
+            app.part_tiles[0].invoke(); app.update()
+            assert app.part_popup.winfo_ismapped() and app.part_popup_heading.get().startswith(name)
+            assert '故障' in app.part_status.cget('text')
+            assert app.part_source.cget('text')=='查看告警原文'
+            app.part_source.invoke();app.update()
+            assert not app.part_popup.winfo_ismapped()
+            assert app.tabs.select()==str(app.raw_page) and app.raw.tag_ranges('source_line')
     finally:
         app.progress.stop()
         for timer in app.tk.splitlist(app.tk.call('after', 'info')):

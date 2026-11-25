@@ -51,10 +51,10 @@ def format_fit(widget, text, font, width):
 class SoftButton(tk.Canvas):
     """Rounded, focusable button with mouse and keyboard activation."""
     def __init__(self, parent, *, text='', command=None, style='Soft', state='normal',
-                 height=36, width=86, background=SURFACE):
+                 height=36, width=86, background=SURFACE, severity=None):
         super().__init__(parent,width=width,height=height,highlightthickness=0,
                          background=background,takefocus=1)
-        self.opts={'text':text,'style':style,'state':state,'command':command}
+        self.opts={'text':text,'style':style,'state':state,'command':command,'severity':severity}
         self.hover=False
         self.bind('<Configure>',self.paint)
         self.bind('<Enter>',lambda e:self.set_hover(True))
@@ -111,8 +111,12 @@ class SoftButton(tk.Canvas):
             bg,fg,border=(SELECTION,ACCENT,SELECTION) if selected else ('#E4EAF3',MUTED,'#E4EAF3')
         else:
             bg,fg,border=('#F0F5FE' if self.hover else SURFACE),INK,LINE
+        severity=self.opts['severity']
+        if kind=='Tile' and severity in SEVERITY and not disabled:
+            bg,unused=SEVERITY[severity]
+            border={'故障':'#E5A5AE','警告':'#EBD1A0','数据缺项':'#D3DCEA'}[severity]
         if self.focus_get() is self and not disabled:border=ACCENT
-        rounded(self,1,1,w-2,h-2,11,fill=bg,outline=border,width=1)
+        rounded(self,1,1,w-2,h-2,14 if card else 12,fill=bg,outline=border,width=1)
         labels=self.opts['text'].split('\n',2)
         if card:
             x=12
@@ -123,7 +127,14 @@ class SoftButton(tk.Canvas):
                 if len(labels)>2:
                     line=labels[2]
                     color={'在位':'#14654F','警告':'#8A5208','故障':'#972524'}.get(line,MUTED)
-                    self.create_text(w-12,49,text=format_fit(self,line,fonts[2],w*.5-11),anchor='e',font=fonts[2],fill=color)
+                    label=format_fit(self,line,fonts[2],w*.5-16)
+                    fw=tkfont.Font(root=self,font=fonts[2]).measure(label)
+                    right=w-11
+                    if severity in SEVERITY:
+                        rounded(self,right-fw-14,37,right,61,10,fill={
+                            '故障':'#F9D5D9','警告':'#F9E5B6','数据缺项':'#E0E7F1'}[severity],outline='')
+                        right-=7
+                    self.create_text(right,49,text=label,anchor='e',font=fonts[2],fill=color)
                 return
             if kind=='Card' and w>62:
                 self.create_text(w-15,22,text='›',fill=ACCENT if selected else MUTED,font=(UI_FONT,13),anchor='e')
@@ -544,7 +555,7 @@ def build(app,version):
     controls=ttk.Frame(app.alert_panel,style='White.TFrame')
     controls.pack(fill='x',pady=(1,5))
     ttk.Label(controls,text='日志依据',style='Section.TLabel').pack(side='left')
-    app.alert_source=ttk.Button(controls,text='在原文中查看',state='disabled')
+    app.alert_source=SoftButton(controls,text='在原文中查看',state='disabled',width=132,height=32)
     app.alert_source.pack(side='right')
     app.summary=ScrolledText(app.alert_panel,wrap='word',height=4,font=(UI_FONT,10),relief='flat',
                             borderwidth=0,background='#F6F7F9',foreground=INK,padx=10,pady=8,spacing3=3)
@@ -568,8 +579,8 @@ def build(app,version):
     app.days=tk.StringVar(value='7')
     ttk.Spinbox(footer,from_=1,to=365,width=4,textvariable=app.days).pack(side='right',padx=(0,16))
     tk.Label(footer,text='近期记录（天）',bg='#F5F7FB',fg=MUTED,font=(UI_FONT,9)).pack(side='right',padx=(8,4))
-    ttk.Button(footer,text='读取失败记录',command=app.errors).pack(side='right')
-    app.stopbtn=ttk.Button(footer,text='停止解析',command=app.stop.set,state='disabled')
+    SoftButton(footer,text='读取失败记录',command=app.errors,width=113,height=29,background='#F5F7FB').pack(side='right')
+    app.stopbtn=SoftButton(footer,text='停止解析',command=app.stop.set,state='disabled',height=29,background='#F5F7FB')
     app.stopbtn.pack(side='right',padx=(2,6))
     tk.Label(footer,textvariable=app.status,bg='#F5F7FB',fg=MUTED,font=(UI_FONT,9),anchor='w').pack(side='left',fill='x',expand=True,padx=18)
     tk.Frame(shell,bg=LINE,height=1).pack(side='bottom',fill='x')
@@ -686,11 +697,22 @@ def build_inventory(app):
     app.part_popup.minsize(460,340)
     app.part_popup.protocol('WM_DELETE_WINDOW',app.part_popup.withdraw)
     app.part_popup.bind('<Escape>',lambda e:app.part_popup.withdraw())
-    toolbar=ttk.Frame(app.part_popup,style='White.TFrame',padding=10)
-    toolbar.pack(fill='x')
-    ttk.Button(toolbar,text='关闭',command=app.part_popup.withdraw).pack(side='right',padx=(7,0))
-    app.part_source=ttk.Button(toolbar,text='查看来源',state='disabled')
+    app.part_popup.configure(bg=CANVAS)
+    pane=ttk.Frame(app.part_popup,style='White.TFrame',padding=15)
+    pane.pack(fill='both',expand=True,padx=12,pady=12)
+    toolbar=ttk.Frame(pane,style='White.TFrame')
+    toolbar.pack(fill='x',pady=(0,9))
+    heading=ttk.Frame(toolbar,style='White.TFrame')
+    heading.pack(side='left',fill='x',expand=True)
+    ttk.Label(heading,text='硬件详情',style='Muted.TLabel').pack(anchor='w')
+    app.part_popup_heading=tk.StringVar(value='未选择部件')
+    ttk.Label(heading,textvariable=app.part_popup_heading,style='DeviceTitle.TLabel').pack(anchor='w')
+    SoftButton(toolbar,text='关闭',command=app.part_popup.withdraw,width=58,height=32).pack(side='right',padx=(6,0))
+    app.part_source=SoftButton(toolbar,text='查看来源',state='disabled',width=108,height=32)
     app.part_source.pack(side='right')
-    app.part_detail=ScrolledText(app.part_popup,wrap='word',font=(UI_FONT,11),relief='flat',
+    app.part_status=tk.Label(pane,bg='#EFF3FA',fg=INK,font=(UI_FONT,10,'bold'),padx=11,pady=8,
+                            anchor='w',justify='left',wraplength=500)
+    app.part_status.pack(fill='x',pady=(0,9))
+    app.part_detail=ScrolledText(pane,wrap='word',font=(UI_FONT,11),relief='flat',
                                  borderwidth=0,background='#F6F7FB',foreground=INK,padx=16,pady=11)
     app.part_detail.pack(fill='both',expand=True)

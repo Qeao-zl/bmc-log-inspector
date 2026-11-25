@@ -1,5 +1,6 @@
 import argparse,json,queue,threading,webbrowser,sys,time
 from pathlib import Path
+from collections import Counter
 import tkinter as tk
 from tkinter import ttk,filedialog,messagebox
 from tkinter.scrolledtext import ScrolledText
@@ -73,7 +74,6 @@ class App(tk.Tk):
         self.tree.delete(*self.tree.get_children())
         if not self.result:
             return
-        from collections import Counter
         hosts=self.result['hosts']
         counts=Counter(h['status'] for h in hosts)
         for label,button in self.metric_buttons.items():
@@ -240,6 +240,7 @@ class App(tk.Tk):
         for name,button in self.part_buttons.items():
             button.configure(style='Selected.Card' if name==group else 'Card')
         self.visible_parts=self.parts.get(group,())
+        self.part_name_counts=Counter(part.name.casefold() for part in self.visible_parts)
         self.part_title.set({'内存':'内存槽位','硬盘':'硬盘槽位'}.get(group,group+'清单'))
         for child in self.part_content.winfo_children():
             child.destroy()
@@ -250,7 +251,7 @@ class App(tk.Tk):
             label=severity or {'资产已识别':'在位','槽位信息不完整':'缺项'}.get(part.state,part.state)
             preview='—' if part.state in ('槽位信息不完整','空槽') else part.preview
             target=SoftButton(self.part_content,text=f'{part.name}\n{preview}\n{label}',
-                              style='Tile',height=86,width=184,command=lambda item=i:self.show_part(item))
+                              style='Tile',severity=severity,height=86,width=184,command=lambda item=i:self.show_part(item))
             target.pack(side='left',padx=(0,10))
             self.part_tiles.append(target)
         if not self.visible_parts:
@@ -261,10 +262,12 @@ class App(tk.Tk):
     def find_part_alert(self,part):
         if not self.selected:
             return None
+        slot=part.name.casefold()
+        duplicate=self.part_name_counts[slot]>1
         for item in self.selected.get('findings',()):
             exact_line=bool(part.file and part.line and item['file']==part.file and item['line']==part.line)
-            exact_slot=(part.name.casefold()==item['component'].casefold()
-                        and part.name.casefold() not in ('未提供', *[g.casefold() for g in GROUPS]))
+            exact_slot=(not duplicate and slot==item['component'].casefold()
+                        and slot not in ('未提供', *[g.casefold() for g in GROUPS]))
             if exact_line or exact_slot:
                 return item
         return None
@@ -276,12 +279,17 @@ class App(tk.Tk):
             tile.configure(style='Selected.Tile' if i==index else 'Tile')
         part=self.visible_parts[index]
         self.part_popup.title(f'{self.part_group} · {part.name}')
+        self.part_popup_heading.set(part.name)
         source=f'\n\n来源：{part.file} · 第 {part.line} 行' if part.file else ''
         fields='\n'.join(f'{k}：{v}' for k,v in part.fields)
         alert=self.find_part_alert(part)
+        severity=alert.get('severity') if alert else None
+        status=(f'【{severity or alert["level"]}】{alert["message"]}' if alert else part.state)
+        bg,fg=SEVERITY.get(severity,('#EDF2FA','#17243B'))
+        self.part_status.configure(text=status,background=bg,foreground=fg)
         head=f'{part.name}   ·   {part.state}'
         if alert:
-            head+=f'\n【{alert.get("severity",alert["level"])}】{alert["message"]}'
+            head+=f'\n{status}'
         self.put(self.part_detail,head+'\n\n'+fields+source)
         texts=self.selected.get('texts',{}) if self.selected else {}
         if alert and alert['file'] in texts:

@@ -84,6 +84,9 @@ def named_files(texts, *basenames):
 
 def csv_inventory(texts, group, basename):
     pattern = r'^Cpu\d+' if group == 'CPU' else r'^Memory\d+'
+    hdm_source='static/hardware_info.ini'
+    hdm_prefix='Processors:' if group=='CPU' else 'Memory Details:'
+    hdm_rows=[r for r in sections(texts.get(hdm_source,'')) if r['title'].startswith(hdm_prefix)]
     for file, text in named_files(texts, basename):
         header = []
         for n, line in enumerate(text.splitlines(), 1):
@@ -108,7 +111,14 @@ def csv_inventory(texts, group, basename):
                 state = '资产字段已读取' if verified else '字段待确认'
             if 'BIOS缓存' in file:
                 state = 'BIOS 缓存 · ' + state if state == '资产字段已读取' else 'BIOS 缓存' if state == '资产已识别' else state
-            yield make_part(group, name, row, file, n, state, ('size', 'version', 'model'))
+            original,original_line=file,n
+            if verified and file.startswith('派生清单（来源static/hardware_info.ini）/'):
+                match=re.fullmatch(pattern,values[0],flags=re.I)
+                if match:
+                    ordinal=int(re.search(r'\d+$',values[0])[0])
+                    if ordinal<len(hdm_rows):
+                        original,original_line=hdm_source,hdm_rows[ordinal]['line']
+            yield make_part(group, name, row, original, original_line, state, ('size', 'version', 'model'))
 
 
 def pipe_inventory(texts, group, basename):
