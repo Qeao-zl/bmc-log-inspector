@@ -53,7 +53,10 @@ def run(app_factory=None):
             for iid in ('0','2'):
                 serial_item=canvas.find_withtag(f'{iid}:serial')[0]
                 bmc_item=canvas.find_withtag(f'{iid}:bmc')[0]
-                assert canvas.itemcget(serial_item,'font')==canvas.itemcget(bmc_item,'font')
+                serial_font=Font(root=app,font=canvas.itemcget(serial_item,'font')).actual()
+                bmc_font=Font(root=app,font=canvas.itemcget(bmc_item,'font')).actual()
+                assert serial_font['family']==bmc_font['family'] and serial_font['size']==bmc_font['size']
+                assert serial_font['weight']=='bold' and bmc_font['weight']=='normal'
             order=app.tree.get_children()
             def height(iid):
                 index=order.index(iid)
