@@ -46,7 +46,7 @@ jobs:
           $report = Get-Content $result -Raw | ConvertFrom-Json
           if ($report.gui -ne 'passed' -or $report.layout -ne 'passed' -or $report.alerts -ne 'passed' -or $report.selection -ne 'passed') { throw 'Signed UI checks failed' }
           New-Item -ItemType Directory -Force signed-release | Out-Null
-          $name = "ServerLogInspector_v$($report.version)_signed_portable.zip"
+          $name = "ServerLogInspector_v$($report.version).zip"
           Compress-Archive -Path signed/ServerLogInspector -DestinationPath "signed-release/$name"
           $hash = (Get-FileHash "signed-release/$name" -Algorithm SHA256).Hash.ToLower()
           "$hash  $name" | Set-Content signed-release/SHA256SUMS.txt -Encoding ascii
