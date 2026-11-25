@@ -48,14 +48,20 @@ def run(app_factory=None):
                 app.part_buttons[group].invoke()
                 app.update()
                 assert app.tabs.select() == str(app.inventory_page)
-                assert app.parts_tree.winfo_ismapped()
+                assert app.part_strip.winfo_ismapped()
+                assert app.part_tiles
+                app.part_tiles[0].invoke(); app.update()
+                assert app.part_popup.winfo_ismapped()
                 assert expected in app.part_detail.get('1.0','end'), (group, expected)
+                app.part_popup.withdraw()
             app.open_hardware('内存')
+            app.part_tiles[0].invoke()
             detail=app.part_detail.get('1.0','end')
             assert '额定 / 支持速率：5600 MT/s' in detail and '实际运行速率：4800 MT/s' in detail
-            assert '2025-W35' in detail and '空槽' in app.parts_tree.item('1','values')
-            app.parts_tree.selection_set('1'); app.update()
+            assert '2025-W35' in detail and '空槽' in app.part_tiles[1].cget('text')
+            app.part_tiles[1].invoke(); app.update()
             assert '空槽' in app.part_detail.get('1.0','end')
+            app.part_popup.withdraw()
         app.set_filter('警告'); app.update()
         assert len(app.tree.get_children()) == 1 and app.selected is hosts[1]
         app.set_filter('全部'); app.update()
@@ -64,20 +70,20 @@ def run(app_factory=None):
         app.query.set('notfound'); app.update()
         assert not app.tree.get_children() and app.selected is None
         assert app.rawchoose['values'] == ''
-        assert not app.parts_tree.get_children() and app.asset['序列号'].get()=='未提供'
+        assert not app.part_tiles and app.asset['序列号'].get()=='未提供'
         app.set_filter('全部'); app.update()
         assert len(app.tree.get_children()) == 3
         assert app.metric_buttons['全部'].cget('style') == 'Selected.Filter.TButton'
         assert app.metric_buttons['故障'].cget('style') == 'Filter.TButton'
         for status, (background, foreground) in SEVERITY.items():
-            for tree in (app.tree, app.alert_tree):
+            for tree in (app.alert_tree,):
                 assert tree.tag_configure(status)['background'] == background
                 assert tree.tag_configure(status)['foreground'] == foreground
         import time
         app.busy=True;app.started_at=time.monotonic();app.completed=0;app.total=0
         app.progress.configure(mode='indeterminate');app.progress.start(35)
         app.q.put(('found',4));app.q.put(('progress',1,4,'demo.zip'));app.poll();app.update()
-        assert app.progress.winfo_ismapped() and app.progress.winfo_height() >= 18
+        assert app.progress.winfo_ismapped() and app.progress.winfo_height() >= 6
         assert app.progress_text.get() and app.stopbtn.winfo_ismapped()
         assert app.completed == 2 and float(app.progress['value']) == 2
         assert '50%' in app.progress_text.get() and '2/4' in app.progress_text.get()

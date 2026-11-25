@@ -4,7 +4,7 @@ import tkinter as tk
 from tkinter import ttk,filedialog,messagebox
 from tkinter.scrolledtext import ScrolledText
 from core import scan,discover,export,VERSION
-from view import build, NEUTRAL, SEVERITY, UI_FONT, filter_label
+from view import build, NEUTRAL, SEVERITY, UI_FONT, filter_label, SoftButton
 from inventory_view import GROUPS, MISSING, clean, collect_parts
 
 class App(tk.Tk):
@@ -90,9 +90,7 @@ class App(tk.Tk):
             if self.filter.get() not in ('全部',h['status']):
                 continue
             title=model if len(model)<=20 else model[:19]+'…'
-            address=h['ip'] if len(h['ip'])<=21 else h['ip'][:20]+'…'
-            detail=f"{address}  ·  {filter_label(h['status'])}"
-            self.tree.insert('', 'end',iid=str(i),text=title+'\n'+detail,
+            self.tree.insert('', 'end',iid=str(i),text=title+'\n'+model,
                              values=(h['ip'],h['sn'],h['status'],h.get('problem_summary','')),tags=(h['status'],))
         visible=self.tree.get_children()
         self.visible_count.set(f'{len(visible)} / {len(hosts)} 台')
@@ -103,6 +101,7 @@ class App(tk.Tk):
             self.part_host=None
             self.parts={}
             self.device_title.set('巡检结果')
+            self.breadcrumb.set('巡检结果')
             self.identity.set('没有符合条件的设备')
             self.device_heading.configure(text='未选择设备',background=NEUTRAL[0],foreground=NEUTRAL[1])
             self.alert_tree.delete(*self.alert_tree.get_children())
@@ -149,6 +148,8 @@ class App(tk.Tk):
         self.selected=host
         model=clean(host.get('model'))
         self.device_title.set(model if model!=MISSING else '设备巡检')
+        self.breadcrumb.set(f'巡检结果   /   设备 {int(selection[0])+1:02}')
+        self.part_popup.withdraw()
         self.identity.set(f"BMC {host['ip']}    ·    序列号 {host['sn']}    ·    采集 {host['collected']}")
         bg,fg=SEVERITY.get(host['status'],('#E8F6F0','#16694F'))
         findings=host['findings']
@@ -201,9 +202,33 @@ class App(tk.Tk):
         for g in GROUPS:
             n=len(self.parts.get(g,()))
             state=f'可查看 {n} 条记录' if n else '未提供明细'
-            self.part_buttons[g].configure(text=g+'  ›\n'+state)
-            self.snapshot_names[g].set(components.get('存储' if g=='硬盘' else g,state))
+            summary=components.get('存储' if g=='硬盘' else g,state)
+            desc={'CPU':'型号 · 核数 · 插槽','内存':'容量 · DIMM 槽位 · 状态','硬盘':'槽位 · 容量 · RAID / SMART',
+                  '风扇':'转速 RPM · 状态','电源':'输入 · 输出 · 状态','温度':'温度读数 · 采集覆盖'}[g]
+            if g=='内存' and n:
+                capacities=[dict(part.fields).get('容量','') for part in self.parts[g]
+                            if part.state not in ('空槽','槽位信息不完整')]
+                total=self.memory_capacity(capacities)
+                if total:summary=f'{total} · {summary}'
+            self.part_buttons[g].configure(text=f'{g}\n{summary}\n{desc}')
+            self.snapshot_names[g].set(summary)
         self.fill_parts()
+
+    @staticmethod
+    def memory_capacity(capacities):
+        import re
+        if not capacities:
+            return ''
+        total=0
+        unit=None
+        for value in capacities:
+            m=re.fullmatch(r'(\d+(?:\.\d+)?)\s*(MB|MiB|GB|GiB|TB|TiB)',value,re.I)
+            if not m:return ''
+            size,label=m.groups()
+            if unit and label.casefold()!=unit.casefold():return ''
+            unit=label
+            total+=float(size)
+        return f'{total:g} {unit}' if total else ''
 
     def open_hardware(self,group):
         self.part_group=group
@@ -213,22 +238,25 @@ class App(tk.Tk):
     def fill_parts(self):
         group=self.part_group
         for name,button in self.part_buttons.items():
-            button.configure(style='Selected.Part.TButton' if name==group else 'Part.TButton')
+            button.configure(style='Selected.Card' if name==group else 'Card')
         self.visible_parts=self.parts.get(group,())
-        self.part_title.set(f'{group} · {len(self.visible_parts)} 条记录')
-        self.parts_tree.delete(*self.parts_tree.get_children())
+        self.part_title.set({'内存':'内存槽位','硬盘':'硬盘槽位'}.get(group,group+'清单'))
+        for child in self.part_content.winfo_children():
+            child.destroy()
+        self.part_tiles=[]
         for i,part in enumerate(self.visible_parts):
             finding=self.find_part_alert(part)
             severity=finding.get('severity') if finding else None
-            self.parts_tree.insert('','end',iid=str(i),text=part.name,values=(severity or part.state,),
-                                   tags=(severity,) if severity in SEVERITY else ())
-        if self.visible_parts:
-            self.parts_tree.selection_set('0')
-            self.parts_tree.focus('0')
-            self.show_part()
-        else:
-            self.part_source.configure(state='disabled')
-            self.put(self.part_detail,'采集包未提供该部件的可识别明细。' if self.selected else '选择一台设备后查看硬件。')
+            label=severity or {'资产已识别':'在位','槽位信息不完整':'缺项'}.get(part.state,part.state)
+            preview='—' if part.state in ('槽位信息不完整','空槽') else part.preview
+            target=SoftButton(self.part_content,text=f'{part.name}\n{preview}\n{label}',
+                              style='Tile',height=86,width=184,command=lambda item=i:self.show_part(item))
+            target.pack(side='left',padx=(0,10))
+            self.part_tiles.append(target)
+        if not self.visible_parts:
+            ttk.Label(self.part_content,text='采集包未提供可识别的单件明细。' if self.selected else '选择一台设备后查看硬件。',
+                      style='Muted.TLabel').pack(anchor='w',pady=12)
+        self.part_strip.xview_moveto(0)
 
     def find_part_alert(self,part):
         if not self.selected:
@@ -241,11 +269,13 @@ class App(tk.Tk):
                 return item
         return None
 
-    def show_part(self,event=None):
-        sel=self.parts_tree.selection()
-        if not sel or int(sel[0])>=len(self.visible_parts):
+    def show_part(self,index):
+        if not 0<=index<len(self.visible_parts):
             return
-        part=self.visible_parts[int(sel[0])]
+        for i,tile in enumerate(self.part_tiles):
+            tile.configure(style='Selected.Tile' if i==index else 'Tile')
+        part=self.visible_parts[index]
+        self.part_popup.title(f'{self.part_group} · {part.name}')
         source=f'\n\n来源：{part.file} · 第 {part.line} 行' if part.file else ''
         fields='\n'.join(f'{k}：{v}' for k,v in part.fields)
         alert=self.find_part_alert(part)
@@ -260,6 +290,9 @@ class App(tk.Tk):
         else:
             self.part_source.configure(text='查看来源')
             self.set_source_button(self.part_source,part.file,part.line)
+        self.part_popup.deiconify()
+        self.part_popup.lift()
+        self.part_detail.focus_set()
 
     def show_finding(self,event=None):
         s=self.alert_tree.selection()
@@ -286,6 +319,7 @@ class App(tk.Tk):
     def open_source(self,file,line):
         if not self.selected or file not in self.selected['texts']:
             return
+        self.part_popup.withdraw()
         self.rawname.set(file)
         self.showraw()
         self.tabs.select(self.raw_page)

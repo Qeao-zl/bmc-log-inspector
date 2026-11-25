@@ -102,7 +102,7 @@ def csv_inventory(texts, group, basename):
             row = dict(zip(header, values)) if verified else {'原始记录': line}
             name = row.get('dimm name') or row.get('dimm location') or row.get('slot') or values[0]
             if group == '内存':
-                presence = inventory_presence(row) if verified else 'unknown'
+                presence = inventory_presence({k:clean(v) for k,v in row.items()}) if verified else 'unknown'
                 state = {'unknown': '槽位信息不完整', 'empty': '空槽', 'present': '资产已识别'}[presence]
             else:
                 state = '资产字段已读取' if verified else '字段待确认'
