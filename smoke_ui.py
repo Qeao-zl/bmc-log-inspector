@@ -49,6 +49,12 @@ def run(app_factory=None):
             norm_ip=canvas.bbox(canvas.find_withtag('0:bmc')[0])
             norm_label=canvas.bbox('0:status')
             assert abs((norm_ip[1]+norm_ip[3])-(norm_label[1]+norm_label[3]))<=4, (norm_ip,norm_label)
+            assert not shown('0:summary') and 'Disk0 FAILED' in shown('2:summary')
+            order=app.tree.get_children()
+            def height(iid):
+                index=order.index(iid)
+                return app.tree.offsets[index+1]-app.tree.offsets[index]
+            assert height('2')-height('0')>=18
         font=Font(root=app,font=('TkDefaultFont',10))
         value='SN-'+('0123456789'*12)
         lines=app.tree.wrap_identifier(value,font,160)

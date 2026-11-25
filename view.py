@@ -383,7 +383,12 @@ class DeviceList(tk.Frame):
                 compact_addr=normal and body.measure(addr)>addr_width and small_body.measure(addr)<=addr_width
                 il=self.wrap_identifier(addr,small_body if compact_addr else body,max(30,addr_width))
                 self.wrapped[iid]=(sl,il,compact,compact_addr)
-                self.offsets.append(self.offsets[-1]+max(88,len(sl)*title_step+len(il)*body_step+badge_height+21))
+                content_height=len(sl)*title_step+len(il)*body_step
+                if normal:
+                    height=max(62,content_height+18)
+                else:
+                    height=max(88,content_height+badge_height+21)
+                self.offsets.append(self.offsets[-1]+height)
         c.delete('all')
         total=self.offsets[-1]
         c.configure(scrollregion=(0,0,w,total),yscrollincrement=25)
@@ -394,8 +399,7 @@ class DeviceList(tk.Frame):
         for i in range(top,stop):
             iid=self.ids[i]
             y,end=self.offsets[i:i+2]
-            text,(_,_,status,problem)=self.rows[iid]
-            _,_,model=text.partition('\n')
+            _,(_,_,status,problem)=self.rows[iid]
             active=iid==self.current
             if active:
                 focused=c.focus_get() is c
@@ -426,11 +430,12 @@ class DeviceList(tk.Frame):
             rounded(c,badge_left,status_y-badge_height/2,badge_right,status_y+badge_height/2,9,fill=bg,outline='')
             c.create_text((badge_left+badge_right)/2,status_y,text=status_label,font=state_font,
                           fill=fg,tags=(f'{iid}:status',))
-            summary=problem.split('；',1)[0] if status in SEVERITY and problem else model
-            caption_font=(UI_FONT,9)
-            summary_width=w-base-14 if status=='未见当前异常' else badge_left-base-6
-            c.create_text(base,summary_y,anchor='w',text=format_fit(c,summary,caption_font,summary_width),
-                          font=caption_font,fill=fg if status in SEVERITY else MUTED)
+            if status!='未见当前异常' and problem:
+                summary=problem.split('；',1)[0]
+                caption_font=(UI_FONT,9)
+                c.create_text(base,summary_y,anchor='w',
+                              text=format_fit(c,summary,caption_font,badge_left-base-6),
+                              font=caption_font,fill=fg,tags=(f'{iid}:summary',))
 
 
 def configure_styles(app):
