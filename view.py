@@ -351,12 +351,16 @@ class DeviceList(tk.Frame):
             # Initial layout can precede the first window mapping.
             self.offsets=list(range(0,(len(self.ids)+1)*88,88))
             return
-        base=50
+        base=15
         title_font=(UI_FONT,9,'bold')
         body_font=(UI_FONT,10)
         state_font=(UI_FONT,9,'bold')
         title=tkfont.Font(root=c,font=title_font)
+        small_title_font=(UI_FONT,8,'bold')
+        small_title=tkfont.Font(root=c,font=small_title_font)
         body=tkfont.Font(root=c,font=body_font)
+        small_body_font=(UI_FONT,8)
+        small_body=tkfont.Font(root=c,font=small_body_font)
         state=tkfont.Font(root=c,font=state_font)
         title_step=title.metrics('linespace')+2
         body_step=body.metrics('linespace')+2
@@ -368,11 +372,17 @@ class DeviceList(tk.Frame):
             self.wrapped={}
             for iid in self.ids:
                 _,(ip,sn,status,problem)=self.rows[iid]
-                serial='序列号 '+(sn if sn and sn not in ('未识别','未提供') else '未识别')
+                serial=sn if sn and sn not in ('未识别','未提供') else '序列号未识别'
                 addr='BMC '+(ip if ip and ip not in ('未识别','未提供') else '未识别')
-                sl=self.wrap_identifier(serial,title,w-base-12)
-                il=self.wrap_identifier(addr,body,w-base-12)
-                self.wrapped[iid]=(sl,il)
+                usable=w-base-12
+                compact=title.measure(serial)>usable and small_title.measure(serial)<=usable
+                sl=self.wrap_identifier(serial,small_title if compact else title,usable)
+                normal=status=='未见当前异常'
+                badge_left=w-13-state.measure(filter_label(status))-15
+                addr_width=badge_left-base-7 if normal else usable
+                compact_addr=normal and body.measure(addr)>addr_width and small_body.measure(addr)<=addr_width
+                il=self.wrap_identifier(addr,small_body if compact_addr else body,max(30,addr_width))
+                self.wrapped[iid]=(sl,il,compact,compact_addr)
                 self.offsets.append(self.offsets[-1]+max(88,len(sl)*title_step+len(il)*body_step+badge_height+21))
         c.delete('all')
         total=self.offsets[-1]
@@ -393,28 +403,33 @@ class DeviceList(tk.Frame):
                 rounded(c,2,y+16,6,end-17,2,fill=ACCENT,outline='')
             else:
                 c.create_line(14,end-3,w-14,end-3,fill='#D8E1EE')
-            rounded(c,14,y+15,40,y+41,7,fill=SURFACE,outline='')
-            for icon_y in (23,28,33):
-                c.create_line(20,y+icon_y,34,y+icon_y,fill=ACCENT,width=2)
-            serial,addr=self.wrapped[iid]
+            serial,addr,compact,compact_addr=self.wrapped[iid]
             text_y=y+11
             for line in serial:
-                c.create_text(base,text_y,anchor='nw',text=line,font=title_font,fill=INK,tags=(f'{iid}:serial',))
+                c.create_text(base,text_y,anchor='nw',text=line,
+                              font=small_title_font if compact else title_font,fill=INK,tags=(f'{iid}:serial',))
                 text_y+=title_step
             for line in addr:
-                c.create_text(base,text_y,anchor='nw',text=line,font=body_font,fill=INK,tags=(f'{iid}:bmc',))
+                c.create_text(base,text_y,anchor='nw',text=line,font=small_body_font if compact_addr else body_font,fill=INK,tags=(f'{iid}:bmc',))
                 text_y+=body_step
             status_label=filter_label(status)
             badge_right=w-13
             badge_left=badge_right-state.measure(status_label)-15
-            status_y=text_y+badge_height/2+1
+            summary_y=text_y+badge_height/2+1
+            if status=='未见当前异常':
+                first_address=c.find_withtag(f'{iid}:bmc')[0]
+                _,line_top,_,line_bottom=c.bbox(first_address)
+                status_y=(line_top+line_bottom)/2
+            else:
+                status_y=summary_y
             bg,fg=SEVERITY.get(status,('#E3F3EC','#14654F'))
             rounded(c,badge_left,status_y-badge_height/2,badge_right,status_y+badge_height/2,9,fill=bg,outline='')
             c.create_text((badge_left+badge_right)/2,status_y,text=status_label,font=state_font,
                           fill=fg,tags=(f'{iid}:status',))
             summary=problem.split('；',1)[0] if status in SEVERITY and problem else model
             caption_font=(UI_FONT,9)
-            c.create_text(base,status_y,anchor='w',text=format_fit(c,summary,caption_font,badge_left-base-6),
+            summary_width=w-base-14 if status=='未见当前异常' else badge_left-base-6
+            c.create_text(base,summary_y,anchor='w',text=format_fit(c,summary,caption_font,summary_width),
                           font=caption_font,fill=fg if status in SEVERITY else MUTED)
 
 
