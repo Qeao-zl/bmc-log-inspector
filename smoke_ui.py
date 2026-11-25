@@ -50,6 +50,10 @@ def run(app_factory=None):
             norm_label=canvas.bbox('0:status')
             assert abs((norm_ip[1]+norm_ip[3])-(norm_label[1]+norm_label[3]))<=4, (norm_ip,norm_label)
             assert not shown('0:summary') and 'Disk0 FAILED' in shown('2:summary')
+            for iid in ('0','2'):
+                serial_item=canvas.find_withtag(f'{iid}:serial')[0]
+                bmc_item=canvas.find_withtag(f'{iid}:bmc')[0]
+                assert canvas.itemcget(serial_item,'font')==canvas.itemcget(bmc_item,'font')
             order=app.tree.get_children()
             def height(iid):
                 index=order.index(iid)
