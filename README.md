@@ -21,17 +21,17 @@
 
 ## 下载
 
-- 最新版本：[Releases](https://github.com/Qeao-zl/bmc-log-inspector/releases/latest)
-- v1.4.7 便携版：[ServerLogInspector_v1.4.7_portable.zip](https://github.com/Qeao-zl/bmc-log-inspector/releases/download/v1.4.7/ServerLogInspector_v1.4.7_portable.zip)
+打开[最新版本发布页](https://github.com/Qeao-zl/bmc-log-inspector/releases/latest)，在 **Assets** 中下载 Windows 便携版 `ServerLogInspector_*_portable.zip` 和同一发布页的 `SHA256SUMS.txt`。不要下载 `Source code` 压缩包。
 
-下载后校验：
+下载后在 PowerShell 中运行，按提示输入 ZIP 的路径：
 
 ```powershell
-Get-FileHash .\ServerLogInspector_v1.4.7_portable.zip -Algorithm SHA256
-# 与同版本发布页的 SHA256SUMS.txt 核对
+Get-FileHash -LiteralPath (Read-Host '输入便携版 ZIP 文件路径') -Algorithm SHA256
 ```
 
-v1.4.0 如出现 `bad ipady value "-4"` 启动错误，请完整解压 v1.4.7 到新目录，勿混用旧版 EXE 和 `_internal`。
+将输出的 `Hash` 与 `SHA256SUMS.txt` 中对应 ZIP 文件名的 SHA-256 值核对。一致后再解压。
+
+v1.4.0 如出现 `bad ipady value "-4"` 启动错误，请将新版便携包完整解压到新目录，勿混用旧版 EXE 和 `_internal`。
 
 便携版解压即用，无需安装 Python；单文件版构建说明见[构建](#构建)。
 
@@ -57,7 +57,7 @@ v1.4.0 如出现 `bad ipady value "-4"` 启动错误，请完整解压 v1.4.7 �
 
 ### 使用发布包（Windows）
 
-1. 从 Releases 下载 `ServerLogInspector_v1.4.7_portable.zip`（或按[构建](#构建)自行打包）。
+1. 按[下载](#下载)说明获取并校验最新 Windows 便携包（或按[构建](#构建)自行打包）。
 2. 解压后运行 `ServerLogInspector\ServerLogInspector.exe`，无需安装 Python，无需管理员权限。
 3. 选择包含 `LogCollect_*` 文件夹的目录，或直接多选采集包。
 4. 左侧列表固定可见，默认先显示故障或警告设备。可点击列表、使用右侧服务器下拉框或上一台／下一台切换；支持搜索IP、序列号和型号。
