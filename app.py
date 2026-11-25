@@ -8,8 +8,17 @@ from core import scan,discover,export,VERSION
 from view import build, NEUTRAL, SEVERITY, UI_FONT, filter_label, SoftButton
 from inventory_view import GROUPS, MISSING, clean, collect_parts
 
+def enable_windows_dpi():
+    """Enable native text rendering before Tk creates the first Windows HWND."""
+    if sys.platform == 'win32':
+        import ctypes
+        # For the frozen build the manifest establishes this even earlier.
+        ctypes.windll.user32.SetProcessDPIAware()
+
+
 class App(tk.Tk):
     def __init__(self):
+        enable_windows_dpi()
         super().__init__()
         self.result=None;self.q=queue.Queue();self.stop=threading.Event();self.busy=False;self.exporting=False;self.selected=None
         self.part_group='内存';self.parts={};self.part_host=None
@@ -148,7 +157,10 @@ class App(tk.Tk):
         self.selected=host
         model=clean(host.get('model'))
         self.device_title.set(model if model!=MISSING else '设备巡检')
-        self.breadcrumb.set(f'巡检结果   /   设备 {int(selection[0])+1:02}')
+        sn=clean(host.get('sn'))
+        ip=clean(host.get('ip'))
+        label=f'序列号 {sn}' if sn not in (MISSING,'未识别') else f'BMC {ip}' if ip not in (MISSING,'未识别') else '标识未识别'
+        self.breadcrumb.set(f'巡检结果   /   {label}')
         self.part_popup.withdraw()
         self.identity.set(f"BMC {host['ip']}    ·    序列号 {host['sn']}    ·    采集 {host['collected']}")
         bg,fg=SEVERITY.get(host['status'],('#E8F6F0','#16694F'))

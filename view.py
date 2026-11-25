@@ -12,7 +12,7 @@ CANVAS = '#E8EDF5'
 SURFACE = '#FFFFFF'
 SIDEBAR = '#EEF2F8'
 INK = '#17243B'
-MUTED = '#555F6E'
+MUTED = '#4E5C71'
 LINE = '#D3DEED'
 ACCENT = '#175BDD'
 SELECTION = '#DCEAFF'
@@ -326,6 +326,7 @@ class DeviceList(tk.Frame):
         w,h=c.winfo_width(),c.winfo_height()
         if w<6 or h<6:return
         c.delete('all')
+        self.stride=max(88,3*tkfont.Font(root=c,font=(UI_FONT,11)).metrics('linespace')+25)
         total=len(self.ids)*self.stride
         c.configure(scrollregion=(0,0,w,total),yscrollincrement=26)
         if total>h and not self.scroll.winfo_manager():self.scroll.pack(side='right',before=c,fill='y')
@@ -339,18 +340,43 @@ class DeviceList(tk.Frame):
             active=iid==self.current
             if active:
                 focused=c.focus_get() is c
-                rounded(c,2,y+4,w-2,y+80,13,fill=SELECTION,outline=ACCENT if focused else SELECTION)
-                rounded(c,2,y+16,6,y+67,2,fill=ACCENT,outline='')
+                rounded(c,2,y+4,w-2,y+self.stride-6,14,fill=SELECTION,
+                        outline=ACCENT if focused else '#CBDBF8')
+                rounded(c,2,y+16,6,y+self.stride-17,2,fill=ACCENT,outline='')
             else:
-                c.create_line(14,y+83,w-14,y+83,fill='#DDE5EF')
-            rounded(c,18,y+19,49,y+50,9,fill=SURFACE,outline='')
-            for icon_y in (28,34,40):c.create_line(25,y+icon_y,42,y+icon_y,fill=ACCENT,width=2)
-            status_color=SEVERITY.get(status,('#EFF9F4','#14654F'))[1]
-            c.create_text(w-19,y+27,anchor='e',text=filter_label(status),font=(UI_FONT,9,'bold'),fill=status_color)
-            c.create_text(60,y+26,anchor='w',text=f'设备 {int(iid)+1:02}',font=(UI_FONT,12,'bold'),fill=INK)
-            subtitle=ip+'  ·  '+model
-            font=(UI_FONT,9)
-            c.create_text(60,y+55,anchor='w',text=format_fit(c,subtitle,font,w-79),font=font,fill=MUTED)
+                c.create_line(14,y+self.stride-3,w-14,y+self.stride-3,fill='#D8E1EE')
+            rounded(c,14,y+15,40,y+41,7,fill=SURFACE,outline='')
+            for icon_y in (23,28,33):
+                c.create_line(20,y+icon_y,34,y+icon_y,fill=ACCENT,width=2)
+            base=51
+            serial='序列号 '+(sn if sn and sn not in ('未识别','未提供') else '未识别')
+            address='BMC '+(ip if ip and ip not in ('未识别','未提供') else '未识别')
+            title_font=(UI_FONT,11,'bold')
+            body_font=(UI_FONT,10)
+            state_font=(UI_FONT,9,'bold')
+            c.create_text(base,y+self.stride*.27,anchor='w',
+                          text=format_fit(c,serial,title_font,w-base-14),font=title_font,fill=INK,
+                          tags=(f'{iid}:serial',))
+            status_label=filter_label(status)
+            badge_width=tkfont.Font(root=c,font=state_font).measure(status_label)+15
+            badge_right=w-13
+            badge_left=badge_right-badge_width
+            status_y=y+self.stride*.55
+            bg,fg=SEVERITY.get(status,('#E3F3EC','#14654F'))
+            badge_height=tkfont.Font(root=c,font=state_font).metrics('linespace')+5
+            rounded(c,badge_left,status_y-badge_height/2,badge_right,status_y+badge_height/2,9,
+                    fill=bg,outline='')
+            c.create_text((badge_left+badge_right)/2,status_y,text=status_label,font=state_font,
+                          fill=fg,tags=(f'{iid}:status',))
+            c.create_text(base,status_y,anchor='w',
+                          text=format_fit(c,address,body_font,badge_left-base-7),font=body_font,fill=INK,
+                          tags=(f'{iid}:bmc',))
+            summary=problem.split('；',1)[0] if status in SEVERITY and problem else model
+            caption_font=(UI_FONT,9)
+            c.create_text(base,y+self.stride*.79,anchor='w',
+                          text=format_fit(c,summary,caption_font,w-base-15),font=caption_font,
+                          fill=fg if status in SEVERITY else MUTED)
+
 
 def configure_styles(app):
     s = ttk.Style(app)

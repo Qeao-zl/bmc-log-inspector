@@ -9,6 +9,8 @@ def run(app_factory=None):
         app_factory = App
     app = app_factory()
     if app.tk.call('tk','windowingsystem')=='win32':
+        import ctypes
+        assert ctypes.windll.user32.IsProcessDPIAware(), 'Windows is bitmap-scaling the UI'
         assert app.part_popup.part_borderless and app.part_popup.overrideredirect()
         assert str(app.part_popup.attributes('-transparentcolor')).casefold()=='#f500ed'
     hosts = []
@@ -28,6 +30,21 @@ def run(app_factory=None):
         app.result = {'hosts': hosts, 'errors': []}
         app.refresh(); app.update()
         assert app.selected is hosts[2]
+        assert app.breadcrumb.get().endswith(hosts[2]['sn'])
+        canvas=app.tree.cards
+        def shown(tag):
+            return tuple(canvas.itemcget(item,'text') for item in canvas.find_withtag(tag))
+        original_scale=float(app.tk.call('tk','scaling'))
+        for ratio in (1.0,1.25,1.5):
+            app.tk.call('tk','scaling',96*ratio/72)
+            app.tree.redraw()
+            assert shown('2:serial')==('序列号 DEMO-12',)
+            assert shown('2:bmc')==('BMC 192.0.2.10',)
+            assert shown('2:status')==('故障',) and shown('0:status')==('未见异常',)
+            assert canvas.bbox('2:bmc')[2]<canvas.bbox('2:status')[0]
+        app.tk.call('tk','scaling',original_scale)
+        app.tree.redraw()
+
         assert len(app.alert_tree.get_children()) == 1
         app.alert_tree.selection_set('0'); app.show_finding(); app.update()
         assert 'Disk0 FAILED' in app.summary.get('1.0', 'end')

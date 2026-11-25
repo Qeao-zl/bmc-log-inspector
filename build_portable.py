@@ -11,10 +11,26 @@ import os
 import re
 
 
+# System DPI awareness keeps the existing Tk 8.6 widgets and custom drawing at
+# native pixel density on the system-DPI display without changing event routing.
+DPI_MANIFEST = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
+  <assemblyIdentity type="win32" name="ServerLogInspector" version="1.0.0.0" processorArchitecture="*" />
+  <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3"><security><requestedPrivileges>
+    <requestedExecutionLevel level="asInvoker" uiAccess="false"/>
+  </requestedPrivileges></security></trustInfo>
+  <application xmlns="urn:schemas-microsoft-com:asm.v3"><windowsSettings>
+    <dpiAware xmlns="http://schemas.microsoft.com/SMI/2005/WindowsSettings">true</dpiAware>
+    <dpiAwareness xmlns="http://schemas.microsoft.com/SMI/2016/WindowsSettings">system</dpiAwareness>
+  </windowsSettings></application>
+</assembly>
+"""
+
+
 def main():
     root = Path(__file__).resolve().parent
     version = re.search(r"^VERSION = '([^']+)'", (root / 'core.py').read_text(encoding='utf8'), re.M)[1]
-    sources = ('app.py', 'core.py', 'lcoc.py', 'hdm.py', 'view.py', 'inventory_view.py', 'smoke_ui.py', 'alarm_rules.json')
+    sources = ('build_portable.py', 'app.py', 'core.py', 'lcoc.py', 'hdm.py', 'view.py', 'inventory_view.py', 'smoke_ui.py', 'alarm_rules.json')
     hashes = lambda: {name: hashlib.sha256((root / name).read_bytes()).hexdigest() for name in sources}
     before = hashes()
     with tempfile.TemporaryDirectory(prefix='inspector-build-') as work:
@@ -30,9 +46,11 @@ def main():
                 'FileVersion':version,'ProductVersion':version,'OriginalFilename':'ServerLogInspector.exe'
             }.items()])]),VarFileInfo([VarStruct('Translation',[1033,1200])])])
         version_file=Path(work)/'version.txt';version_file.write_text(str(metadata),encoding='utf8')
+        manifest=Path(work)/'dpi.manifest'
+        manifest.write_text(DPI_MANIFEST,encoding='utf-8')
         subprocess.run([sys.executable, '-m', 'PyInstaller', '--noconfirm', '--clean', '--onedir',
                         '--windowed', '--name', 'ServerLogInspector', '--workpath', str(Path(work) / 'analysis'),
-                        '--specpath', work, '--version-file', str(version_file), str(root / 'app.py')], cwd=root, env=env, check=True)
+                        '--specpath', work, '--manifest', str(manifest), '--version-file', str(version_file), str(root / 'app.py')], cwd=root, env=env, check=True)
     if hashes() != before:
         raise RuntimeError('Source changed during build; discard output and rebuild')
     package = root / 'dist' / 'ServerLogInspector'
