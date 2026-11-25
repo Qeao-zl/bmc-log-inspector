@@ -1,5 +1,6 @@
 """Synthetic UI regression; no customer logs or desktop screenshots."""
 from core import classify
+from tkinter.font import Font
 from view import SEVERITY
 
 
@@ -15,7 +16,7 @@ def run(app_factory=None):
         assert str(app.part_popup.attributes('-transparentcolor')).casefold()=='#f500ed'
     hosts = []
     for number, level, message in [(10, None, ''), (11, '近期', 'DIMM120 可纠正错误超阈值'), (12, '当前', 'Disk0 FAILED')]:
-        host = dict(ip='192.0.2.10', sn=f'DEMO-{number}', model='Demo', vendor='Demo',
+        host = dict(ip='192.168.111.111', sn=f'PR210K260430DEMO{number:06}', model='Demo', vendor='Demo',
                     collected='2026-01-01 10:00:00', time_basis='合成数据', source='demo.zip',
                     history=[], disks=[{'Device Name':'Slot 04','controller':'0','Model':'Demo HDD','Serial Number':f'DISK-{number}','Capacity':'2 TB'}],
                     texts={'demo.txt': message, 'fan_info.txt':'Fan1 | present | ok | 4200 / 4300',
@@ -38,10 +39,14 @@ def run(app_factory=None):
         for ratio in (1.0,1.25,1.5):
             app.tk.call('tk','scaling',96*ratio/72)
             app.tree.redraw()
-            assert shown('2:serial')==('序列号 DEMO-12',)
-            assert shown('2:bmc')==('BMC 192.0.2.10',)
+            assert ''.join(shown('2:serial'))=='序列号 '+hosts[2]['sn']
+            assert ''.join(shown('2:bmc'))=='BMC 192.168.111.111'
             assert shown('2:status')==('故障',) and shown('0:status')==('未见异常',)
-            assert canvas.bbox('2:bmc')[2]<canvas.bbox('2:status')[0]
+            assert canvas.bbox('2:bmc')[3]<canvas.bbox('2:status')[3]
+        font=Font(root=app,font=('TkDefaultFont',10))
+        value='SN-'+('0123456789'*12)
+        lines=app.tree.wrap_identifier(value,font,160)
+        assert len(lines)>1 and ''.join(lines)==value and all(font.measure(l)<=160 for l in lines)
         app.tk.call('tk','scaling',original_scale)
         app.tree.redraw()
 
@@ -79,6 +84,7 @@ def run(app_factory=None):
             detail=app.part_detail.get('1.0','end')
             assert '额定 / 支持速率：5600 MT/s' in detail and '实际运行速率：4800 MT/s' in detail
             assert '2025-W35' in detail and '空槽' in app.part_tiles[1].cget('text')
+            assert '32 GiB' in app.part_tiles[0].cget('text')
             app.part_tiles[1].invoke(); app.update()
             assert '空槽' in app.part_detail.get('1.0','end')
             app.part_popup.withdraw()

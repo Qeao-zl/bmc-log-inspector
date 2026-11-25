@@ -1,7 +1,15 @@
 import unittest
-from inventory_view import collect_parts
+from inventory_view import collect_parts, format_memory_mib, memory_mib
 
 class InventoryViewTests(unittest.TestCase):
+    def test_memory_capacity_uses_readable_binary_units(self):
+        self.assertEqual(format_memory_mib(sum(memory_mib('65536 MB') for _ in range(16))), '1 TiB')
+        self.assertEqual(format_memory_mib(memory_mib('65536 MB')), '64 GiB')
+        self.assertEqual(format_memory_mib(memory_mib('32768 MiB') + memory_mib('64 GB')), '96 GiB')
+        self.assertEqual(format_memory_mib(memory_mib('1.5 TiB')), '1.5 TiB')
+        self.assertIsNone(memory_mib('未提供'))
+        self.assertIsNone(memory_mib('0 MB'))
+
     def test_malformed_inventory_stays_unconfirmed(self):
         result=collect_parts({'texts':{'mem_info':'slot(col 1), size(col 2), health(col 3)\nMemory1, Unknown, OK\nMemory2, NO DIMM, OK\nMemory3, 40 GB'}})
         rows=result['内存']

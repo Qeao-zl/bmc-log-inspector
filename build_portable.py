@@ -72,7 +72,7 @@ def main():
         if source.exists():
             shutil.copyfile(source, licenses / name)
     (package / 'BUILD_INFO.json').write_text(json.dumps({'version': version, 'source_sha256': before}, indent=2), encoding='utf8')
-    archive = root / 'dist' / f'ServerLogInspector_v{version}_portable.zip'
+    archive = root / 'dist' / f'ServerLogInspector_v{version}.zip'
     with zipfile.ZipFile(archive, 'w', zipfile.ZIP_DEFLATED) as z:
         for path in sorted(package.rglob('*')):
             if path.is_file():

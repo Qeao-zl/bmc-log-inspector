@@ -2,6 +2,7 @@
 import csv
 import re
 from dataclasses import dataclass
+from decimal import Decimal
 
 from core import inventory_presence
 from hdm import sections
@@ -52,6 +53,25 @@ def clean(value):
         return MISSING
     value = str(value).strip()
     return MISSING if value.casefold() in EMPTY else value
+
+
+# The supported BMC DIMM inventory formats use MB/GB for binary memory sizes.
+# Keep the raw reported value in the single-part detail.
+def memory_mib(value):
+    m=re.fullmatch(r'(\d+(?:\.\d+)?)\s*(MB|MiB|GB|GiB|TB|TiB)',str(value).strip(),re.I)
+    if not m:
+        return None
+    size=Decimal(m[1])
+    return size * {'m':1,'g':1024,'t':1024**2}[m[2][0].lower()] if size>0 else None
+
+
+def format_memory_mib(size):
+    if not size:
+        return ''
+    for divisor,unit in ((1024**2,'TiB'),(1024,'GiB'),(1,'MiB')):
+        if size>=divisor or divisor==1:
+            shown=f'{size/divisor:.2f}'.rstrip('0').rstrip('.')
+            return f'{shown or "0"} {unit}'
 
 
 def key(value):

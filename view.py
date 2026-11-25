@@ -1,4 +1,5 @@
 import sys
+from bisect import bisect_right
 import tkinter as tk
 import tkinter.font as tkfont
 from tkinter import ttk
@@ -239,6 +240,8 @@ class DeviceList(tk.Frame):
         self.cards.pack(fill='both',expand=True)
         self.cards.configure(yscrollcommand=self.scroll.set)
         self.rows={}
+        self.offsets=[0]
+        self.layout_key=None
         self.ids=[]
         self.current=None
         self.scheduled=None
@@ -259,12 +262,14 @@ class DeviceList(tk.Frame):
         if not ids:return
         for ident in ids:self.rows.pop(ident,None)
         self.ids=list(self.rows)
+        self.layout_key=None
         if self.current not in self.rows:self.current=None
         self.queue()
 
     def insert(self,parent,index,*,iid,text,values,tags=()):
         self.rows[iid]=(text,tuple(values))
         self.ids.append(iid)
+        self.layout_key=None
         self.queue()
 
     def get_children(self):
@@ -291,16 +296,16 @@ class DeviceList(tk.Frame):
 
     def see(self,iid):
         if iid not in self.rows:return
+        self.redraw()
         index=self.ids.index(iid)
         top=self.cards.canvasy(0)
-        if index*self.stride<top or (index+1)*self.stride>top+self.cards.winfo_height():
-            self.cards.configure(scrollregion=(0,0,self.cards.winfo_width(),len(self.ids)*self.stride))
-            self.cards.yview_moveto(index/max(1,len(self.ids)))
+        if self.offsets[index]<top or self.offsets[index+1]>top+self.cards.winfo_height():
+            self.cards.yview_moveto(self.offsets[index]/max(1,self.offsets[-1]))
         self.queue()
 
     def pick(self,event):
         self.cards.focus_set()
-        index=int(self.cards.canvasy(event.y)//self.stride)
+        index=bisect_right(self.offsets,self.cards.canvasy(event.y))-1
         if 0<=index<len(self.ids):self.selection_set(self.ids[index])
 
     def move(self,direction):
@@ -321,61 +326,96 @@ class DeviceList(tk.Frame):
         self.scheduled=None
         self.redraw()
 
+    @staticmethod
+    def wrap_identifier(text,font,width):
+        """Break visually, never replace ID characters with a truncation marker."""
+        text=' '.join(text.split())
+        lines=[]
+        while text:
+            if font.measure(text)<=width:
+                lines.append(text)
+                break
+            lo,hi=1,len(text)
+            while lo<hi:
+                mid=(lo+hi+1)//2
+                if font.measure(text[:mid])<=width:lo=mid
+                else:hi=mid-1
+            lines.append(text[:lo])
+            text=text[lo:]
+        return lines or ['']
+
     def redraw(self):
         c=self.cards
         w,h=c.winfo_width(),c.winfo_height()
-        if w<6 or h<6:return
+        if w<55 or h<6:
+            # Initial layout can precede the first window mapping.
+            self.offsets=list(range(0,(len(self.ids)+1)*88,88))
+            return
+        base=50
+        title_font=(UI_FONT,9,'bold')
+        body_font=(UI_FONT,10)
+        state_font=(UI_FONT,9,'bold')
+        title=tkfont.Font(root=c,font=title_font)
+        body=tkfont.Font(root=c,font=body_font)
+        state=tkfont.Font(root=c,font=state_font)
+        title_step=title.metrics('linespace')+2
+        body_step=body.metrics('linespace')+2
+        badge_height=state.metrics('linespace')+5
+        current_layout=(w,title_step,body_step,title.measure('SN 0123456789'))
+        if current_layout!=self.layout_key:
+            self.layout_key=current_layout
+            self.offsets=[0]
+            self.wrapped={}
+            for iid in self.ids:
+                _,(ip,sn,status,problem)=self.rows[iid]
+                serial='序列号 '+(sn if sn and sn not in ('未识别','未提供') else '未识别')
+                addr='BMC '+(ip if ip and ip not in ('未识别','未提供') else '未识别')
+                sl=self.wrap_identifier(serial,title,w-base-12)
+                il=self.wrap_identifier(addr,body,w-base-12)
+                self.wrapped[iid]=(sl,il)
+                self.offsets.append(self.offsets[-1]+max(88,len(sl)*title_step+len(il)*body_step+badge_height+21))
         c.delete('all')
-        self.stride=max(88,3*tkfont.Font(root=c,font=(UI_FONT,11)).metrics('linespace')+25)
-        total=len(self.ids)*self.stride
-        c.configure(scrollregion=(0,0,w,total),yscrollincrement=26)
+        total=self.offsets[-1]
+        c.configure(scrollregion=(0,0,w,total),yscrollincrement=25)
         if total>h and not self.scroll.winfo_manager():self.scroll.pack(side='right',before=c,fill='y')
         if total<=h and self.scroll.winfo_manager():self.scroll.pack_forget()
-        top=max(0,int(c.canvasy(0)//self.stride))
-        for i,iid in enumerate(self.ids[top:top+h//self.stride+2],top):
-            y=i*self.stride
-            text,values=self.rows[iid]
-            ip,sn,status,problem=values
+        top=max(0,bisect_right(self.offsets,c.canvasy(0))-1)
+        stop=min(len(self.ids),bisect_right(self.offsets,c.canvasy(h))+1)
+        for i in range(top,stop):
+            iid=self.ids[i]
+            y,end=self.offsets[i:i+2]
+            text,(_,_,status,problem)=self.rows[iid]
             _,_,model=text.partition('\n')
             active=iid==self.current
             if active:
                 focused=c.focus_get() is c
-                rounded(c,2,y+4,w-2,y+self.stride-6,14,fill=SELECTION,
-                        outline=ACCENT if focused else '#CBDBF8')
-                rounded(c,2,y+16,6,y+self.stride-17,2,fill=ACCENT,outline='')
+                rounded(c,2,y+4,w-2,end-6,14,fill=SELECTION,outline=ACCENT if focused else '#CBDBF8')
+                rounded(c,2,y+16,6,end-17,2,fill=ACCENT,outline='')
             else:
-                c.create_line(14,y+self.stride-3,w-14,y+self.stride-3,fill='#D8E1EE')
+                c.create_line(14,end-3,w-14,end-3,fill='#D8E1EE')
             rounded(c,14,y+15,40,y+41,7,fill=SURFACE,outline='')
             for icon_y in (23,28,33):
                 c.create_line(20,y+icon_y,34,y+icon_y,fill=ACCENT,width=2)
-            base=51
-            serial='序列号 '+(sn if sn and sn not in ('未识别','未提供') else '未识别')
-            address='BMC '+(ip if ip and ip not in ('未识别','未提供') else '未识别')
-            title_font=(UI_FONT,11,'bold')
-            body_font=(UI_FONT,10)
-            state_font=(UI_FONT,9,'bold')
-            c.create_text(base,y+self.stride*.27,anchor='w',
-                          text=format_fit(c,serial,title_font,w-base-14),font=title_font,fill=INK,
-                          tags=(f'{iid}:serial',))
+            serial,addr=self.wrapped[iid]
+            text_y=y+11
+            for line in serial:
+                c.create_text(base,text_y,anchor='nw',text=line,font=title_font,fill=INK,tags=(f'{iid}:serial',))
+                text_y+=title_step
+            for line in addr:
+                c.create_text(base,text_y,anchor='nw',text=line,font=body_font,fill=INK,tags=(f'{iid}:bmc',))
+                text_y+=body_step
             status_label=filter_label(status)
-            badge_width=tkfont.Font(root=c,font=state_font).measure(status_label)+15
             badge_right=w-13
-            badge_left=badge_right-badge_width
-            status_y=y+self.stride*.55
+            badge_left=badge_right-state.measure(status_label)-15
+            status_y=text_y+badge_height/2+1
             bg,fg=SEVERITY.get(status,('#E3F3EC','#14654F'))
-            badge_height=tkfont.Font(root=c,font=state_font).metrics('linespace')+5
-            rounded(c,badge_left,status_y-badge_height/2,badge_right,status_y+badge_height/2,9,
-                    fill=bg,outline='')
+            rounded(c,badge_left,status_y-badge_height/2,badge_right,status_y+badge_height/2,9,fill=bg,outline='')
             c.create_text((badge_left+badge_right)/2,status_y,text=status_label,font=state_font,
                           fill=fg,tags=(f'{iid}:status',))
-            c.create_text(base,status_y,anchor='w',
-                          text=format_fit(c,address,body_font,badge_left-base-7),font=body_font,fill=INK,
-                          tags=(f'{iid}:bmc',))
             summary=problem.split('；',1)[0] if status in SEVERITY and problem else model
             caption_font=(UI_FONT,9)
-            c.create_text(base,y+self.stride*.79,anchor='w',
-                          text=format_fit(c,summary,caption_font,w-base-15),font=caption_font,
-                          fill=fg if status in SEVERITY else MUTED)
+            c.create_text(base,status_y,anchor='w',text=format_fit(c,summary,caption_font,badge_left-base-6),
+                          font=caption_font,fill=fg if status in SEVERITY else MUTED)
 
 
 def configure_styles(app):

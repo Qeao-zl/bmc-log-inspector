@@ -6,7 +6,7 @@ from tkinter import ttk,filedialog,messagebox
 from tkinter.scrolledtext import ScrolledText
 from core import scan,discover,export,VERSION
 from view import build, NEUTRAL, SEVERITY, UI_FONT, filter_label, SoftButton
-from inventory_view import GROUPS, MISSING, clean, collect_parts
+from inventory_view import GROUPS, MISSING, clean, collect_parts, memory_mib, format_memory_mib
 
 def enable_windows_dpi():
     """Enable native text rendering before Tk creates the first Windows HWND."""
@@ -220,27 +220,14 @@ class App(tk.Tk):
             if g=='内存' and n:
                 capacities=[dict(part.fields).get('容量','') for part in self.parts[g]
                             if part.state not in ('空槽','槽位信息不完整')]
-                total=self.memory_capacity(capacities)
-                if total:summary=f'{total} · {summary}'
+                known=[size for raw in capacities if (size:=memory_mib(raw)) is not None]
+                if known:
+                    qualifier='已识别 ' if len(known)!=len(capacities) or any(
+                        part.state=='槽位信息不完整' for part in self.parts[g]) else ''
+                    summary=f'{qualifier}{format_memory_mib(sum(known))} · {summary}'
             self.part_buttons[g].configure(text=f'{g}\n{summary}\n{desc}')
             self.snapshot_names[g].set(summary)
         self.fill_parts()
-
-    @staticmethod
-    def memory_capacity(capacities):
-        import re
-        if not capacities:
-            return ''
-        total=0
-        unit=None
-        for value in capacities:
-            m=re.fullmatch(r'(\d+(?:\.\d+)?)\s*(MB|MiB|GB|GiB|TB|TiB)',value,re.I)
-            if not m:return ''
-            size,label=m.groups()
-            if unit and label.casefold()!=unit.casefold():return ''
-            unit=label
-            total+=float(size)
-        return f'{total:g} {unit}' if total else ''
 
     def open_hardware(self,group):
         self.part_group=group
@@ -262,6 +249,8 @@ class App(tk.Tk):
             severity=finding.get('severity') if finding else None
             label=severity or {'资产已识别':'在位','槽位信息不完整':'缺项'}.get(part.state,part.state)
             preview='—' if part.state in ('槽位信息不完整','空槽') else part.preview
+            if group=='内存':
+                preview=format_memory_mib(memory_mib(preview)) or preview
             target=SoftButton(self.part_content,text=f'{part.name}\n{preview}\n{label}',
                               style='Tile',severity=severity,height=86,width=184,command=lambda item=i:self.show_part(item))
             target.pack(side='left',padx=(0,10))
