@@ -58,6 +58,7 @@ jobs:
           RELEASE_COMMIT: ${{ github.sha }}
         run: |
           set -euo pipefail
+          sed -i 's/\r$//' SHA256SUMS.txt
           grep -Ex '[0-9a-f]{64}  ServerLogInspector_v1\.4\.13\.zip' SHA256SUMS.txt
           sha256sum -c SHA256SUMS.txt
           gh release create v1.4.13 ServerLogInspector_v1.4.13.zip SHA256SUMS.txt \
