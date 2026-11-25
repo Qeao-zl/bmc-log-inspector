@@ -39,10 +39,16 @@ def run(app_factory=None):
         for ratio in (1.0,1.25,1.5):
             app.tk.call('tk','scaling',96*ratio/72)
             app.tree.redraw()
-            assert ''.join(shown('2:serial'))=='序列号 '+hosts[2]['sn']
+            assert ''.join(shown('2:serial'))==hosts[2]['sn']
             assert ''.join(shown('2:bmc'))=='BMC 192.168.111.111'
             assert shown('2:status')==('故障',) and shown('0:status')==('未见异常',)
-            assert canvas.bbox('2:bmc')[3]<canvas.bbox('2:status')[3]
+            assert len(shown('2:serial'))==1 and len(shown('0:serial'))==1
+            assert canvas.bbox('2:bmc')[3]<canvas.bbox('2:status')[1]
+            assert canvas.bbox('0:bmc')[2]<canvas.bbox('0:status')[0]
+            assert shown('0:bmc')==('BMC 192.168.111.111',)
+            norm_ip=canvas.bbox(canvas.find_withtag('0:bmc')[0])
+            norm_label=canvas.bbox('0:status')
+            assert abs((norm_ip[1]+norm_ip[3])-(norm_label[1]+norm_label[3]))<=4, (norm_ip,norm_label)
         font=Font(root=app,font=('TkDefaultFont',10))
         value='SN-'+('0123456789'*12)
         lines=app.tree.wrap_identifier(value,font,160)
