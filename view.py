@@ -352,18 +352,19 @@ class DeviceList(tk.Frame):
             self.offsets=list(range(0,(len(self.ids)+1)*88,88))
             return
         base=15
-        # Identifiers use one face, size and weight. In particular, avoid
-        # mixing the compact bold serial face with the larger BMC font.
+        # Same family and size for both lines, with emphasis on the serial only.
         id_family='Segoe UI' if sys.platform=='win32' else UI_FONT
         id_font=(id_family,9)
         compact_font=(id_family,8)
         regular=tkfont.Font(root=c,font=id_font)
         compact=tkfont.Font(root=c,font=compact_font)
+        serial_regular=tkfont.Font(root=c,font=(*id_font,'bold'))
+        serial_compact=tkfont.Font(root=c,font=(*compact_font,'bold'))
         state_font=(UI_FONT,9,'bold')
         state=tkfont.Font(root=c,font=state_font)
         line_step=regular.metrics('linespace')+2
         badge_height=state.metrics('linespace')+5
-        current_layout=(w,line_step,regular.measure('SN 0123456789'),badge_height)
+        current_layout=(w,line_step,serial_regular.measure('SN 0123456789'),badge_height)
         if current_layout!=self.layout_key:
             self.layout_key=current_layout
             self.offsets=[0]
@@ -377,13 +378,14 @@ class DeviceList(tk.Frame):
                 badge_left=w-13-state.measure(filter_label(status))-15
                 addr_width=max(30,badge_left-base-7 if normal else usable)
                 # A one-point fallback, when useful, applies to both lines.
-                use_compact=(regular.measure(serial)>usable>=compact.measure(serial)
+                use_compact=(serial_regular.measure(serial)>usable>=serial_compact.measure(serial)
                              or regular.measure(addr)>addr_width>=compact.measure(addr))
                 face=compact if use_compact else regular
                 font=compact_font if use_compact else id_font
-                sl=self.wrap_identifier(serial,face,usable)
+                serial_face=serial_compact if use_compact else serial_regular
+                sl=self.wrap_identifier(serial,serial_face,usable)
                 il=self.wrap_identifier(addr,face,addr_width)
-                step=face.metrics('linespace')+2
+                step=max(face.metrics('linespace'),serial_face.metrics('linespace'))+2
                 self.wrapped[iid]=(sl,il,font,step)
                 content_height=(len(sl)+len(il))*step
                 if normal:
@@ -413,7 +415,7 @@ class DeviceList(tk.Frame):
             text_y=y+11
             for line in serial:
                 c.create_text(base,text_y,anchor='nw',text=line,
-                              font=font,fill=INK,tags=(f'{iid}:serial',))
+                              font=(*font,'bold'),fill=INK,tags=(f'{iid}:serial',))
                 text_y+=step
             for line in addr:
                 c.create_text(base,text_y,anchor='nw',text=line,font=font,fill=INK,tags=(f'{iid}:bmc',))
