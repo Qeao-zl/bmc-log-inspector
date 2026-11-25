@@ -4,15 +4,15 @@ import tkinter as tk
 from tkinter import ttk,filedialog,messagebox
 from tkinter.scrolledtext import ScrolledText
 from core import scan,discover,export,VERSION,hardware_details
+from view import build, NEUTRAL, SEVERITY, UI_FONT
 
 class App(tk.Tk):
     def __init__(self):
         super().__init__()
         self.result=None;self.q=queue.Queue();self.stop=threading.Event();self.busy=False;self.selected=None
-        from view import build
         build(self,VERSION)
     def texttab(self,name):
-        frame=ttk.Frame(self.tabs);self.tabs.add(frame,text=name);text=ScrolledText(frame,wrap='word',font=('Microsoft YaHei UI',10),relief='flat',borderwidth=0,padx=7,pady=6,spacing1=1,spacing3=3);text.pack(fill='both',expand=True);return text
+        frame=ttk.Frame(self.tabs);self.tabs.add(frame,text=name);text=ScrolledText(frame,wrap='word',font=(UI_FONT,10),relief='flat',borderwidth=0,padx=7,pady=6,spacing1=1,spacing3=3);text.pack(fill='both',expand=True);return text
     def put(self,widget,text):widget.configure(state='normal');widget.delete('1.0','end');widget.insert('1.0',text);widget.configure(state='disabled')
     def folder(self):
         p=filedialog.askdirectory(title='选择日志目录')
@@ -68,7 +68,7 @@ class App(tk.Tk):
         from collections import Counter
         counts=Counter(h['status'] for h in self.result['hosts'])
         for label,button in self.metric_buttons.items():
-            button.configure(text=label+'  '+str(len(self.result['hosts']) if label=='全部' else counts[label]),style='Primary.TButton' if self.filter.get()==label else 'TButton')
+            button.configure(text=label+'  '+str(len(self.result['hosts']) if label=='全部' else counts[label]),style='Selected.Filter.TButton' if self.filter.get()==label else 'Filter.TButton')
         self.empty.place_forget()
         self.host_picker['values']=[h['ip']+'  |  '+h['sn']+'  |  '+h['status'] for h in self.result['hosts']]
         order=sorted(range(len(self.result['hosts'])),key=lambda i: {'故障':0,'警告':1,'数据缺项':2}.get(self.result['hosts'][i]['status'],3))
@@ -81,7 +81,7 @@ class App(tk.Tk):
         self.visible_count.set(str(len(visible))+' / '+str(len(self.result['hosts']))+' 台')
         if not visible:
             self.empty.configure(text='没有符合条件的设备\n\n调整搜索词或状态筛选');self.empty.place(relx=.5,rely=.4,anchor='center')
-            self.selected=None;self.host_choice.set('');self.device_heading.configure(text='没有符合条件的设备',background='#EDF1F5',foreground='#233247')
+            self.selected=None;self.host_choice.set('');self.device_heading.configure(text='没有符合条件的设备',background=NEUTRAL[0],foreground=NEUTRAL[1])
             self.identity.set('未选择设备');self.alert_count.set('没有符合条件的设备');self.alert_tree.delete(*self.alert_tree.get_children())
             for widget in (self.summary,self.info,self.disk,self.cpu,self.memory,self.past,self.raw):self.put(widget,'没有符合条件的设备。')
             self.rawname.set('');self.rawchoose['values']=[]
@@ -106,7 +106,7 @@ class App(tk.Tk):
         if not selection or not self.result:return
         h=self.result['hosts'][int(selection[0])];self.selected=h
         self.host_picker.current(int(selection[0]))
-        bg,fg={'故障':('#FECACA','#991B1B'),'警告':('#FEF08A','#713F12'),'数据缺项':('#E5E7EB','#374151')}.get(h['status'],('#EDF1F5','#233247'))
+        bg,fg=SEVERITY.get(h['status'],NEUTRAL)
         self.device_heading.configure(text=h['ip']+'    本机结论：'+h['status'],background=bg,foreground=fg)
         self.identity.set('型号：'+(h.get('model') or '未识别')+'    序列号：'+h['sn']+'\n采集时间：'+h['collected'])
         def describe(items):return '\n\n'.join(f'【{x.get("severity",x["level"])} / {x["level"]}】{x["message"]}\n依据：{x["file"]} 第{x["line"]}行\n{x["evidence"]}' for x in items)
@@ -135,7 +135,7 @@ class App(tk.Tk):
         if index>=len(self.selected['findings']):return
         item=self.selected['findings'][index]
         self.put(self.summary,f'【{item.get("severity",item["level"])} / {item["level"]}】{item["message"]}\n\n依据：{item["file"]} 第{item["line"]}行\n\n{item["evidence"]}')
-        for label,bg,fg in [('故障','#FECACA','#991B1B'),('警告','#FEF08A','#713F12')]:
+        for label,(bg,fg) in SEVERITY.items():
             self.summary.tag_configure(label,background=bg,foreground=fg)
             start='1.0'
             while True:

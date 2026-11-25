@@ -1,5 +1,6 @@
 """Synthetic UI regression; no customer logs or desktop screenshots."""
 from core import classify
+from view import SEVERITY
 
 
 def run(app_factory=None):
@@ -50,8 +51,13 @@ def run(app_factory=None):
         assert '没有符合条件' in app.memory.get('1.0','end')
         app.set_filter('全部'); app.update()
         assert len(app.tree.get_children()) == 3
-        assert app.tree.tag_configure('警告')['background'] == '#FEF08A'
-        assert app.tree.tag_configure('故障')['background'] == '#FECACA'
+        assert app.metric_buttons['全部'].cget('style') == 'Selected.Filter.TButton'
+        assert app.metric_buttons['故障'].cget('style') == 'Filter.TButton'
+        assert app.tree['displaycolumns'][0] == 'status'
+        for status, (background, foreground) in SEVERITY.items():
+            for tree in (app.tree, app.alert_tree):
+                assert tree.tag_configure(status)['background'] == background
+                assert tree.tag_configure(status)['foreground'] == foreground
         import time
         app.busy=True;app.started_at=time.monotonic();app.completed=0;app.total=0
         app.progress.configure(mode='indeterminate');app.progress.start(35)
