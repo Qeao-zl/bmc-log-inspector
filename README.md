@@ -21,15 +21,20 @@
 
 ## 下载
 
-从[发布页](https://github.com/Qeao-zl/bmc-log-inspector/releases)选择所需版本，下载 Windows ZIP 和同一发布页的 `SHA256SUMS.txt`。新版的命名格式为 `ServerLogInspector_v版本号.zip`。
+**当前版本：v1.4.13（Windows 10/11 64 位）**
 
-下载后用 PowerShell 校验 ZIP（按提示输入文件路径）：
+- [下载 ServerLogInspector_v1.4.13.zip](https://github.com/Qeao-zl/bmc-log-inspector/releases/download/v1.4.13/ServerLogInspector_v1.4.13.zip)
+- [下载 SHA256SUMS.txt](https://github.com/Qeao-zl/bmc-log-inspector/releases/download/v1.4.13/SHA256SUMS.txt) · [查看本版本发布说明](https://github.com/Qeao-zl/bmc-log-inspector/releases/tag/v1.4.13)
+
+在下载目录打开 PowerShell，校验 ZIP：
 
 ```powershell
-Get-FileHash -LiteralPath (Read-Host '输入 ZIP 文件路径') -Algorithm SHA256
+Get-FileHash -LiteralPath './ServerLogInspector_v1.4.13.zip' -Algorithm SHA256
 ```
 
-将输出与校验文件中对应 ZIP 的值核对。完整解压后运行 EXE，不要混用不同版本的 EXE 和 `_internal`。
+将输出的哈希与同版本 `SHA256SUMS.txt` 核对。完整解压后运行 `ServerLogInspector.exe`，不要混用不同版本的 EXE 和 `_internal`。
+
+本版左侧序列号加粗，BMC 地址保持常规字重，字号一致。设备资料可查看部件详情，内存总容量按 MiB/GiB/TiB 显示。完整变更见 [CHANGELOG.md](CHANGELOG.md)。
 
 ## Code signing policy
 

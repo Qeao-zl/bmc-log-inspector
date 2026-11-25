@@ -23,7 +23,10 @@
 巡检结论反映采集包时点，导出含设备地址和序列号，请妥善保存。
 
 项目与更新：https://github.com/Qeao-zl/bmc-log-inspector
-下载：https://github.com/Qeao-zl/bmc-log-inspector/releases/latest
+本版本发布页：https://github.com/Qeao-zl/bmc-log-inspector/releases/tag/v1.4.13
+Windows ZIP：https://github.com/Qeao-zl/bmc-log-inspector/releases/download/v1.4.13/ServerLogInspector_v1.4.13.zip
+SHA256 校验：https://github.com/Qeao-zl/bmc-log-inspector/releases/download/v1.4.13/SHA256SUMS.txt
+在下载目录打开 PowerShell，运行 Get-FileHash -LiteralPath './ServerLogInspector_v1.4.13.zip' -Algorithm SHA256，与校验文件核对。
 详细说明见同目录README.md。
 
 CPU与内存：右侧新增CPU、内存标签，逐项查看配置和日志来源。左侧显示服务器序列号；相同BMC地址、不同序列号的设备分别展示，可按序列号搜索。空DIMM槽位单独列出，缺失字段不推断为健康。
