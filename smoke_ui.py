@@ -10,7 +10,7 @@ def run(app_factory=None):
     app = app_factory()
     if app.tk.call('tk','windowingsystem')=='win32':
         assert app.part_popup.part_borderless and app.part_popup.overrideredirect()
-        assert app.part_popup.attributes('-transparentcolor').casefold()=='#f500ed'
+        assert str(app.part_popup.attributes('-transparentcolor')).casefold()=='#f500ed'
     hosts = []
     for number, level, message in [(10, None, ''), (11, '近期', 'DIMM120 可纠正错误超阈值'), (12, '当前', 'Disk0 FAILED')]:
         host = dict(ip='192.0.2.10', sn=f'DEMO-{number}', model='Demo', vendor='Demo',
