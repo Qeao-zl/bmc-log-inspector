@@ -36,6 +36,30 @@ Get-FileHash -LiteralPath './ServerLogInspector_v1.4.13.zip' -Algorithm SHA256
 
 本版左侧序列号加粗，BMC 地址保持常规字重，字号一致。设备资料可查看部件详情，内存总容量按 MiB/GiB/TiB 显示。完整变更见 [CHANGELOG.md](CHANGELOG.md)。
 
+## 界面预览
+
+以下为 v1.4.13 实际运行截图，使用模拟采集数据。
+
+### 巡检概览
+左侧按设备显示序列号、BMC 地址和状态；选中告警即可查看依据。
+
+![巡检概览：DIMM A1 故障及日志依据](docs/screenshots/overview.webp)
+
+### 设备资料
+查看整机型号、序列号和硬件清单。示例中只有 DIMM A1 标红，其他在位内存和空槽分别显示。
+
+![设备资料：整机信息及内存槽位](docs/screenshots/inventory.webp)
+
+### 硬件详情
+点击部件卡片，查看型号、序列号、额定速率和实际运行速率等信息。
+
+![硬件详情：DIMM A1 弹窗](docs/screenshots/component-detail.webp)
+
+### 日志原文
+从告警或部件详情跳到采集包原文，并高亮对应行。
+
+![日志原文：定位并高亮 DIMM A1 故障行](docs/screenshots/source-log.webp)
+
 ## Code signing policy
 
 目前发布包未签名，正在准备 SignPath Foundation 免费签名申请，尚未获批。维护及签名审批负责人：Qeao-zl。工具不联网、不上传日志；签名服务仅接收公开源码构建的程序，不包含客户日志。对接步骤见 [签名申请与配置](docs/SIGNPATH_SETUP.md)。
