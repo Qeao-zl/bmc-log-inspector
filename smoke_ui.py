@@ -1,5 +1,6 @@
 """Synthetic UI regression; no customer logs or desktop screenshots."""
 from core import classify
+from view import SEVERITY
 
 
 def run(app_factory=None):
@@ -11,7 +12,10 @@ def run(app_factory=None):
     for number, level, message in [(10, None, ''), (11, '近期', 'DIMM120 可纠正错误超阈值'), (12, '当前', 'Disk0 FAILED')]:
         host = dict(ip='192.0.2.10', sn=f'DEMO-{number}', model='Demo', vendor='Demo',
                     collected='2026-01-01 10:00:00', time_basis='合成数据', source='demo.zip',
-                    history=[], disks=[], texts={'demo.txt': message, 'cpu_info': f'slot(col 1), version(col 2), SN(col 3)\nCpu1, Demo CPU, CPU-{number}', 'mem_info': f'slot(col 1), dimm name(col 2), size(col 3), SN(col 4), health(col 5)\nMemory000, DIMM000, 32768 MB, RAM-{number}, OK\nMemory001, DIMM001, Unknown, NO DIMM, OK'}, components={'CPU': '2个在位'}, findings=[])
+                    history=[], disks=[{'Device Name':'Slot 04','controller':'0','Model':'Demo HDD','Serial Number':f'DISK-{number}','Capacity':'2 TB'}],
+                    texts={'demo.txt': message, 'fan_info.txt':'Fan1 | present | ok | 4200 / 4300',
+                           'psu_info.txt':'ID | Presence | Input Voltage | Output Power\n1 | present | 220 V | 230 W',
+                           'sensor_info.txt':'1 | CPU Temp | 34 | degrees C | ok', 'cpu_info': f'slot(col 1), version(col 2), SN(col 3)\nCpu1, Demo CPU, CPU-{number}', 'mem_info': f'slot(col 1), dimm name(col 2), size(col 3), SN(col 4), health(col 5), speed(col 6), current speed(col 7), production date(col 8)\nMemory000, DIMM000, 32768 MB, RAM-{number}, OK, 5600 MT/s, 4800 MT/s, 2025-W35\nMemory001, DIMM001, Unknown, NO DIMM, OK, -, -, -'}, components={'CPU': '2个在位'}, findings=[])
         if level:
             host['findings'] = [dict(level=level, component='硬盘' if level == '当前' else 'DIMM120',
                                      message=message, file='demo.txt', line=1, evidence=message)]
@@ -29,42 +33,85 @@ def run(app_factory=None):
             assert app.list_panel.winfo_width() >= 300
             assert app.detail_panel.winfo_width() >= 560
             assert app.tree.winfo_ismapped()
+        app.alert_source.invoke();app.update()
+        assert app.tabs.select() == str(app.raw_page) and app.rawname.get() == 'demo.txt'
+        assert app.raw.tag_ranges('source_line')
         for index, host in enumerate(hosts):
-            app.host_picker.current(index); app.choose_host(); app.update()
+            app.tree.selection_set(str(index)); app.select(); app.update()
             assert app.selected is host
             assert app.tree.set(str(index),'sn') == host['sn']
-            assert f'CPU-{index+10}' in app.cpu.get('1.0','end')
-            assert f'RAM-{index+10}' in app.memory.get('1.0','end')
-            assert '空槽位' in app.memory.get('1.0','end')
-            assert host['ip'] in app.device_heading.cget('text')
-            assert host['sn'] in app.info.get('1.0', 'end') and host['sn'] in app.identity.get()
+            assert '\n' in app.tree.item(str(index),'text')
+            assert host['ip'] in app.identity.get() and app.asset['序列号'].get() == host['sn']
+            for group, expected in [('CPU',f'CPU-{index+10}'),('内存',f'RAM-{index+10}'),
+                                    ('硬盘',f'DISK-{index+10}'),('风扇','4200 / 4300 RPM'),
+                                    ('电源','220 V'),('温度','degrees C')]:
+                app.part_buttons[group].invoke()
+                app.update()
+                assert app.tabs.select() == str(app.inventory_page)
+                assert app.parts_tree.winfo_ismapped()
+                assert expected in app.part_detail.get('1.0','end'), (group, expected)
+            app.open_hardware('内存')
+            detail=app.part_detail.get('1.0','end')
+            assert '额定 / 支持速率：5600 MT/s' in detail and '实际运行速率：4800 MT/s' in detail
+            assert '2025-W35' in detail and '空槽' in app.parts_tree.item('1','values')
+            app.parts_tree.selection_set('1'); app.update()
+            assert '空槽' in app.part_detail.get('1.0','end')
         app.set_filter('警告'); app.update()
         assert len(app.tree.get_children()) == 1 and app.selected is hosts[1]
-        assert '未见当前异常' not in app.summary.get('1.0', 'end')
-        app.step_host(1); app.update()
-        assert app.selected is hosts[2] and app.filter.get() == '全部'
+        app.set_filter('全部'); app.update()
+        app.step_host(-1); app.update()
+        assert app.selected is hosts[2]
         app.query.set('notfound'); app.update()
         assert not app.tree.get_children() and app.selected is None
         assert app.rawchoose['values'] == ''
-        assert '没有符合条件' in app.cpu.get('1.0','end')
-        assert '没有符合条件' in app.memory.get('1.0','end')
+        assert not app.parts_tree.get_children() and app.asset['序列号'].get()=='未提供'
         app.set_filter('全部'); app.update()
         assert len(app.tree.get_children()) == 3
-        assert app.tree.tag_configure('警告')['background'] == '#FEF08A'
-        assert app.tree.tag_configure('故障')['background'] == '#FECACA'
+        assert app.metric_buttons['全部'].cget('style') == 'Selected.Filter.TButton'
+        assert app.metric_buttons['故障'].cget('style') == 'Filter.TButton'
+        for status, (background, foreground) in SEVERITY.items():
+            for tree in (app.tree, app.alert_tree):
+                assert tree.tag_configure(status)['background'] == background
+                assert tree.tag_configure(status)['foreground'] == foreground
         import time
         app.busy=True;app.started_at=time.monotonic();app.completed=0;app.total=0
         app.progress.configure(mode='indeterminate');app.progress.start(35)
         app.q.put(('found',4));app.q.put(('progress',1,4,'demo.zip'));app.poll();app.update()
         assert app.progress.winfo_ismapped() and app.progress.winfo_height() >= 18
-        assert app.progress.winfo_rooty() < app.tree.winfo_rooty()
+        assert app.progress_text.get() and app.stopbtn.winfo_ismapped()
         assert app.completed == 2 and float(app.progress['value']) == 2
         assert '50%' in app.progress_text.get() and '2/4' in app.progress_text.get()
         app.q.put(('done',{'hosts':hosts,'errors':[],'cancelled':True}));app.poll();app.update()
         assert not app.busy and float(app.progress['value']) == 2
         assert '已停止' in app.progress_text.get()
+        # Exercise the real background export via the GUI without opening a browser.
+        from tempfile import TemporaryDirectory
+        from pathlib import Path
+        from unittest.mock import patch
+        import app as entry
+        result = app.result
+        with TemporaryDirectory() as tmp:
+            target = Path(tmp)/'硬件巡检报告.html'
+            def simulate(data, destination):
+                assert data is result and destination.parent == Path(tmp)
+                time.sleep(.08)
+                target.write_text('mock')
+                return target
+            with patch.object(entry.filedialog,'askdirectory',return_value=tmp), \
+                 patch.object(entry.webbrowser,'open') as open_browser, \
+                 patch.object(entry.messagebox,'showinfo'), \
+                 patch.dict(app.save.__func__.__globals__,{'export':simulate}):
+                app.save()
+                assert app.exporting and str(app.progress['mode'])=='indeterminate'
+                assert str(app.exportbtn['state'])=='disabled'
+                stop=time.monotonic()+5
+                while app.exporting and time.monotonic()<stop:
+                    app.update(); time.sleep(.02)
+                assert not app.exporting and '导出完成' in app.progress_text.get()
+                open_browser.assert_called_once_with(target.as_uri())
     finally:
-        for timer in app.tk.call('after', 'info'):
+        app.progress.stop()
+        for timer in app.tk.splitlist(app.tk.call('after', 'info')):
             app.after_cancel(timer)
         app.destroy()
     print('UI SMOKE OK: selection, warning/fault detail, empty state, layout and colors')

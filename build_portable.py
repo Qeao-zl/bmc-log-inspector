@@ -14,7 +14,7 @@ import re
 def main():
     root = Path(__file__).resolve().parent
     version = re.search(r"^VERSION = '([^']+)'", (root / 'core.py').read_text(encoding='utf8'), re.M)[1]
-    sources = ('app.py', 'core.py', 'lcoc.py', 'hdm.py', 'view.py', 'smoke_ui.py', 'alarm_rules.json')
+    sources = ('app.py', 'core.py', 'lcoc.py', 'hdm.py', 'view.py', 'inventory_view.py', 'smoke_ui.py', 'alarm_rules.json')
     hashes = lambda: {name: hashlib.sha256((root / name).read_bytes()).hexdigest() for name in sources}
     before = hashes()
     with tempfile.TemporaryDirectory(prefix='inspector-build-') as work:
