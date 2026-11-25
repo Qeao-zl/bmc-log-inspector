@@ -352,20 +352,18 @@ class DeviceList(tk.Frame):
             self.offsets=list(range(0,(len(self.ids)+1)*88,88))
             return
         base=15
-        title_font=(UI_FONT,9,'bold')
-        body_font=(UI_FONT,10)
+        # Identifiers use one face, size and weight. In particular, avoid
+        # mixing the compact bold serial face with the larger BMC font.
+        id_family='Segoe UI' if sys.platform=='win32' else UI_FONT
+        id_font=(id_family,9)
+        compact_font=(id_family,8)
+        regular=tkfont.Font(root=c,font=id_font)
+        compact=tkfont.Font(root=c,font=compact_font)
         state_font=(UI_FONT,9,'bold')
-        title=tkfont.Font(root=c,font=title_font)
-        small_title_font=(UI_FONT,8,'bold')
-        small_title=tkfont.Font(root=c,font=small_title_font)
-        body=tkfont.Font(root=c,font=body_font)
-        small_body_font=(UI_FONT,8)
-        small_body=tkfont.Font(root=c,font=small_body_font)
         state=tkfont.Font(root=c,font=state_font)
-        title_step=title.metrics('linespace')+2
-        body_step=body.metrics('linespace')+2
+        line_step=regular.metrics('linespace')+2
         badge_height=state.metrics('linespace')+5
-        current_layout=(w,title_step,body_step,title.measure('SN 0123456789'))
+        current_layout=(w,line_step,regular.measure('SN 0123456789'),badge_height)
         if current_layout!=self.layout_key:
             self.layout_key=current_layout
             self.offsets=[0]
@@ -375,15 +373,19 @@ class DeviceList(tk.Frame):
                 serial=sn if sn and sn not in ('未识别','未提供') else '序列号未识别'
                 addr='BMC '+(ip if ip and ip not in ('未识别','未提供') else '未识别')
                 usable=w-base-12
-                compact=title.measure(serial)>usable and small_title.measure(serial)<=usable
-                sl=self.wrap_identifier(serial,small_title if compact else title,usable)
                 normal=status=='未见当前异常'
                 badge_left=w-13-state.measure(filter_label(status))-15
-                addr_width=badge_left-base-7 if normal else usable
-                compact_addr=normal and body.measure(addr)>addr_width and small_body.measure(addr)<=addr_width
-                il=self.wrap_identifier(addr,small_body if compact_addr else body,max(30,addr_width))
-                self.wrapped[iid]=(sl,il,compact,compact_addr)
-                content_height=len(sl)*title_step+len(il)*body_step
+                addr_width=max(30,badge_left-base-7 if normal else usable)
+                # A one-point fallback, when useful, applies to both lines.
+                use_compact=(regular.measure(serial)>usable>=compact.measure(serial)
+                             or regular.measure(addr)>addr_width>=compact.measure(addr))
+                face=compact if use_compact else regular
+                font=compact_font if use_compact else id_font
+                sl=self.wrap_identifier(serial,face,usable)
+                il=self.wrap_identifier(addr,face,addr_width)
+                step=face.metrics('linespace')+2
+                self.wrapped[iid]=(sl,il,font,step)
+                content_height=(len(sl)+len(il))*step
                 if normal:
                     height=max(62,content_height+18)
                 else:
@@ -407,15 +409,15 @@ class DeviceList(tk.Frame):
                 rounded(c,2,y+16,6,end-17,2,fill=ACCENT,outline='')
             else:
                 c.create_line(14,end-3,w-14,end-3,fill='#D8E1EE')
-            serial,addr,compact,compact_addr=self.wrapped[iid]
+            serial,addr,font,step=self.wrapped[iid]
             text_y=y+11
             for line in serial:
                 c.create_text(base,text_y,anchor='nw',text=line,
-                              font=small_title_font if compact else title_font,fill=INK,tags=(f'{iid}:serial',))
-                text_y+=title_step
+                              font=font,fill=INK,tags=(f'{iid}:serial',))
+                text_y+=step
             for line in addr:
-                c.create_text(base,text_y,anchor='nw',text=line,font=small_body_font if compact_addr else body_font,fill=INK,tags=(f'{iid}:bmc',))
-                text_y+=body_step
+                c.create_text(base,text_y,anchor='nw',text=line,font=font,fill=INK,tags=(f'{iid}:bmc',))
+                text_y+=step
             status_label=filter_label(status)
             badge_right=w-13
             badge_left=badge_right-state.measure(status_label)-15
