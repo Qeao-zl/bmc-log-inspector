@@ -68,3 +68,24 @@ class ReportExactTests(unittest.TestCase):
                 self.assertEqual(cells(3,'N'), serials)
             with (out/'内存明细.csv').open(encoding='utf-8-sig',newline='') as f:
                 self.assertEqual([r['内存序列号'] for r in csv.DictReader(f)],serials[:-1]+["'=1+2"])
+
+class HorizontalPrefixTests(unittest.TestCase):
+    def test_server_blocks_are_horizontal_and_cross_reference_correct_group(self):
+        from memory_sheets import serial_sheets
+        from report_xlsx import write_workbook
+        groups = [(f'SERVER-{i:02}', '', '', [{'sn':f'000985{i:02}'}]) for i in range(1,12)]
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / 'wide.xlsx'
+            write_workbook(path,serial_sheets(groups))
+            with ZipFile(path) as z:
+                ns = {'m': MAIN}
+                entry = ET.fromstring(z.read('xl/worksheets/sheet2.xml'))
+                cross = ET.fromstring(z.read('xl/worksheets/sheet1.xml'))
+                lookup = lambda xml, ref, suffix: xml.find(f".//m:c[@r='{ref}']/{suffix}",ns).text
+                self.assertEqual(lookup(entry,'D1','m:is/m:t'),'SERVER-02')
+                self.assertEqual(lookup(entry,'E3','m:is/m:t'),'00098502')
+                self.assertEqual(lookup(entry,'F3','m:f'),'IF(E3="","",D3&E3)')
+                self.assertEqual(lookup(entry,'AG3','m:f'),'IF(AF3="","",AE3&AF3)')
+                self.assertIn("'内存序列号补录'!F3", lookup(cross,'B2','m:f'))
+                self.assertIn("'内存序列号补录'!AG3", lookup(cross,'K2','m:f'))
+                self.assertIsNotNone(entry.find(".//m:mergeCell[@ref='AE1:AG1']",ns))

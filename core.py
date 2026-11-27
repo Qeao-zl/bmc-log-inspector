@@ -4,13 +4,14 @@ import csv, html, io, json, os, re, sys, tarfile, zipfile, gzip
 from lcoc import allowed_member, parse_lcoc
 from hdm import read_hdm, parse_hdm
 from report_xlsx import write_workbook
+from memory_sheets import serial_sheets
 from fru_identity import product_fields
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta
 from functools import lru_cache
 
-VERSION = '1.4.14'
+VERSION = '1.4.15'
 TARGETS = {'current_event.txt', 'sensor_info.txt', 'fdm_output', 'maintenance_log',
            'RAID_Controller_Info.txt', 'SMARTAttribute', 'cpu_info', 'mem_info',
            'fan_info.txt', 'psu_info.txt', 'dump_log', 'time_zone.txt', 'SAS_Log',
@@ -606,7 +607,9 @@ def export(result, directory):
         with (out / (name + '.csv')).open('w', encoding='utf-8-sig', newline='') as f:
             w = csv.writer(f)
             w.writerows(map(safe,row) for row in rows())
-    write_workbook(out / '硬件巡检明细.xlsx', [(name, rows()) for name, rows in tables])
+    groups = [(h['sn'], h.get('model',''), h['ip'], memory_inventory(h.get('texts',{}), raw=True))
+              for h in result['hosts']]
+    write_workbook(out / '硬件巡检明细.xlsx', [(name, rows()) for name, rows in tables] + serial_sheets(groups))
 
     e = lambda v: html.escape(str(v))
     counts = defaultdict(int)

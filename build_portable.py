@@ -31,7 +31,7 @@ DPI_MANIFEST = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 def main():
     root = Path(__file__).resolve().parent
     version = re.search(r"^VERSION = '([^']+)'", (root / 'core.py').read_text(encoding='utf8'), re.M)[1]
-    sources = ('build_portable.py', 'app.py', 'core.py', 'lcoc.py', 'hdm.py', 'view.py', 'inventory_view.py', 'smoke_ui.py', 'smoke_export.py', 'fru_identity.py', 'report_xlsx.py', 'alarm_rules.json')
+    sources = ('build_portable.py', 'app.py', 'core.py', 'lcoc.py', 'hdm.py', 'view.py', 'inventory_view.py', 'smoke_ui.py', 'smoke_export.py', 'fru_identity.py', 'report_xlsx.py', 'memory_sheets.py', 'alarm_rules.json')
     hashes = lambda: {name: hashlib.sha256((root / name).read_bytes()).hexdigest() for name in sources}
     before = hashes()
     with tempfile.TemporaryDirectory(prefix='inspector-build-') as work:

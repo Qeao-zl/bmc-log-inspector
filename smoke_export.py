@@ -38,6 +38,25 @@ def verify_export(command, work):
             raise RuntimeError('Packaged export did not preserve system identity and BMC source')
         if cells(3, ['N2', 'N3', 'N4']) != SERIALS:
             raise RuntimeError('Packaged export did not preserve DIMM serials')
+        styles = ET.fromstring(z.read('xl/styles.xml'))
+        text_styles = styles.find('m:cellXfs', NS)
+        worksheet = ET.fromstring(z.read('xl/worksheets/sheet5.xml'))
+        for n, raw in enumerate(SERIALS, 3):
+            a = worksheet.find(f".//m:c[@r='A{n}']", NS)
+            b = worksheet.find(f".//m:c[@r='B{n}']", NS)
+            c = worksheet.find(f".//m:c[@r='C{n}']", NS)
+            if text_styles[int(a.get('s'))].get('numFmtId') != '49':
+                raise RuntimeError('Prefix input must be formatted as Text')
+            if b.find('m:is/m:t', NS).text != raw:
+                raise RuntimeError('Incorrect unedited DIMM suffix')
+            if c.find('m:f', NS).text != f'IF(B{n}="","",A{n}&B{n})' or c.find('m:v', NS).text != raw:
+                raise RuntimeError('Incorrect prefix formula or initial display')
+        cross = ET.fromstring(z.read('xl/worksheets/sheet4.xml'))
+        if cross.find(".//m:c[@r='A1']/m:is/m:t", NS).text != '0000012345':
+            raise RuntimeError('Cross-reference column must start with server serial')
+        formula = cross.find(".//m:c[@r='A2']/m:f", NS).text
+        if "'内存序列号补录'!C3" not in formula:
+            raise RuntimeError('Cross-reference must follow its matching DIMM prefix entry')
 
 if __name__ == '__main__':
     from tempfile import TemporaryDirectory

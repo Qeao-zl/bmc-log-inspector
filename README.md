@@ -21,20 +21,20 @@
 
 ## 下载
 
-**当前版本：v1.4.14（Windows 10/11 64 位）**
+**当前版本：v1.4.15（Windows 10/11 64 位）**
 
-- [下载 ServerLogInspector_v1.4.14.zip](https://github.com/Qeao-zl/bmc-log-inspector/releases/download/v1.4.14/ServerLogInspector_v1.4.14.zip)
-- [下载 SHA256SUMS.txt](https://github.com/Qeao-zl/bmc-log-inspector/releases/download/v1.4.14/SHA256SUMS.txt) · [查看本版本发布说明](https://github.com/Qeao-zl/bmc-log-inspector/releases/tag/v1.4.14)
+- [下载 ServerLogInspector_v1.4.15.zip](https://github.com/Qeao-zl/bmc-log-inspector/releases/download/v1.4.15/ServerLogInspector_v1.4.15.zip)
+- [下载 SHA256SUMS.txt](https://github.com/Qeao-zl/bmc-log-inspector/releases/download/v1.4.15/SHA256SUMS.txt) · [查看本版本发布说明](https://github.com/Qeao-zl/bmc-log-inspector/releases/tag/v1.4.15)
 
 在下载目录打开 PowerShell，校验 ZIP：
 
 ```powershell
-Get-FileHash -LiteralPath './ServerLogInspector_v1.4.14.zip' -Algorithm SHA256
+Get-FileHash -LiteralPath './ServerLogInspector_v1.4.15.zip' -Algorithm SHA256
 ```
 
 将输出的哈希与同版本 `SHA256SUMS.txt` 核对。完整解压后运行 `ServerLogInspector.exe`，不要混用不同版本的 EXE 和 `_internal`。
 
-v1.4.14 修复把电源型号、序列号误读为整机身份的问题，并新增保留完整编号的 XLSX 导出。完整变更见 [CHANGELOG.md](CHANGELOG.md)。
+v1.4.15 新增横排内存序列号补录和服务器内存对应表。原有 XLSX、HTML、CSV 和 JSON 导出保留。完整变更见 [CHANGELOG.md](CHANGELOG.md)。
 
 ## 界面预览
 
@@ -109,14 +109,16 @@ python -m unittest -v
 
 | 文件 | 内容 |
 |---|---|
-| `硬件巡检明细.xlsx` | 整机、硬盘和内存三张表；序列号、型号和 BMC 地址按文本写入 |
+| `硬件巡检明细.xlsx` | 整机、硬盘、内存、服务器内存对应表及内存序列号补录；序列号、型号和 BMC 地址按文本写入 |
 | `内存明细.csv` | 保留已有 CSV 工作流，含 DIMM 槽位、身份和来源 |
 | `服务器巡检明细.csv` | 每台设备的型号、序列号、采集时间、结论、部件概要和检查事项 |
 | `硬盘明细.csv` | 控制器、槽位、型号、容量、硬盘序列号、固件、状态、阵列、通电时间 |
 | `硬件巡检报告.html` | 结论汇总、设备清单、逐台检查依据、历史记录，可直接打印为 PDF |
 | `分析结果.json` | 完整结构化结果，便于二次处理 |
 
-Excel/WPS 请打开 `硬件巡检明细.xlsx`。`00098541` 保留前导零，长编号不会显示为科学计数法。CSV 为 UTF-8 BOM，仍兼容程序读取；用 Excel 读取 CSV 时必须把编号列设为文本。导出始终包含全部已解析设备，不受界面筛选影响。
+Excel/WPS 请打开 `硬件巡检明细.xlsx`。`00098541` 保留前导零，长编号不会显示为科学计数法。CSV 为 UTF-8 BOM，仍兼容程序读取；用 Excel 读取 CSV 时必须把编号列设为文本。
+
+「服务器内存对应表」每列一台服务器，顶行为整机序列号，下方是各条内存序列号。「内存序列号补录」按服务器横排，每台一组三列（A:C、D:F、G:I……），组顶为整机序列号。只填各组的第一列，第二列是日志原值，第三列自动拼接并同步到对应表。完整序列号不需要补录，留空前缀即可；不改原始内存明细。导出始终包含全部已解析设备，不受界面筛选影响。
 
 ## 身份识别
 
@@ -240,6 +242,7 @@ python -m PyInstaller --noconfirm --clean --onefile --windowed --name ServerLogI
 
 ## 验证
 
+- **v1.4.15**：检查横排各组独立引用、Z 列后的公式、前缀前导零，以及空前缀时保持日志原值；Windows 打包检查最终 EXE 的导出结果。
 - **v1.4.14**：同批 13 台采集包回归，修正 3 台整机身份；逐槽核对 240 个有效 DIMM 序列号。Windows 打包脚本用合成采集包检查最终 EXE 的 XLSX 导出。
 - 单元测试覆盖身份识别、时间换算、告警分类、RAID0、路径穿越、导出转义、重复采集去重。
 - v1.1.0 曾在 76 台真实 LogCollect 采集包上回归：76/76 台 BMC 地址取自 BMC 网口配置，序列号取自 FRU，与采集目录记录一致，解析失败 0。
@@ -291,8 +294,8 @@ python -m PyInstaller --noconfirm --clean --onefile --windowed --name ServerLogI
 
 ## 版本记录
 
-- **v1.4.14（当前）**：修正整机型号与序列号来源；新增 XLSX，避免 Excel/WPS 自动转成数字；报告标注 BMC 地址来源。
-- **v1.4.13 及更早版本**：完整历史见 [CHANGELOG.md](CHANGELOG.md)。
+- **v1.4.15（当前）**：新增横排补录与服务器内存对应表；每台服务器一组三列，补录结果自动同步。
+- **v1.4.14 及更早版本**：完整历史见 [CHANGELOG.md](CHANGELOG.md)。
 
 ## 贡献
 
