@@ -1,7 +1,7 @@
 import io,tarfile,tempfile,unittest
 from pathlib import Path
 from hdm import parse_hdm,read_hdm
-from core import classify,discover,parse
+from core import classify,discover,parse,_observed
 
 FRU='[BaseBoard]\nProduct Product Name=Demo Server\nProduct Serial Number=DEMO-SERVER\nProduct Manufacturer=Demo\n'
 RAID='''Logical Device Number 0
@@ -20,15 +20,15 @@ Capacity : 1TB
 '''
 class HdmTests(unittest.TestCase):
  def host(self,raid=RAID):
-  h=parse_hdm({'static/FruInfo.ini':FRU,'static/LSI_demo_raid_conf[3].txt':raid},Path('HDM_DEMO_20260312.sds'));classify(h);return h
+  h=parse_hdm({'static/FruInfo.ini':FRU,'static/LSI_demo_raid_conf[3].txt':raid},Path('HDM_DEMO_20260312.sds'),observed=_observed);classify(h);return h
  def test_identity_and_volume_empty_name(self):
-  h=self.host();self.assertEqual(h['sn'],'DEMO-SERVER');self.assertEqual(h['model'],'Demo Server');self.assertEqual(h['vds'][0]['State'],'Optimal');self.assertEqual(h['disks'][0]['阵列'],'VD 0 / RAID1');self.assertEqual(h['status'],'数据缺项')
+  h=self.host();self.assertEqual(h['sn'],'DEMO-SERVER');self.assertEqual(h['model'],'Demo Server');self.assertEqual(h['vds'][0]['State'],'Optimal');self.assertEqual(h['disks'][0]['阵列'],'VD 0 / RAID1');self.assertEqual(h['status'],'未见当前异常')
  def test_actual_fault_red(self):
   h=self.host(RAID.replace('Status : Online','Status : Failed'));self.assertEqual(h['status'],'故障')
  def test_no_raid_zero_alarm(self):
-  self.assertEqual(self.host(RAID.replace('RAID1','RAID0'))['status'],'数据缺项')
- def test_history_coverage_explicit(self):
-  self.assertTrue(any('二进制事件' in x['message'] for x in self.host()['findings']))
+  self.assertEqual(self.host(RAID.replace('RAID1','RAID0'))['status'],'未见当前异常')
+ def test_unparsed_events_are_not_alarms(self):
+  self.assertEqual(self.host()['findings'], [])
  def test_7z_sds_and_whitelist(self):
   import py7zr
   with tempfile.TemporaryDirectory() as d:

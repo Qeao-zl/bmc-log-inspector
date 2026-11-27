@@ -1,4 +1,4 @@
-服务器日志巡检工具 v1.4.16
+服务器日志巡检工具 v1.4.17
 
 一、直接运行
 适用于Windows 10/11 64位。将ZIP完整解压到本地文件夹，双击ServerLogInspector.exe。
@@ -7,7 +7,7 @@
 二、使用方法
 1. 点击“导入目录”或“导入采集包”。
 2. 左侧底部显示处理进度、完成数量、百分比和耗时。大包处理需要时间。
-3. 左侧选择服务器，查看告警、设备资料、硬盘和日志原文。故障红色、警告黄色、数据缺项灰色。
+3. 左侧选择服务器，查看告警、设备资料、硬盘和日志原文。故障红色、警告黄色。未采集数据不作为异常。
 4. 点击“导出报告”，选择可写入的目录。导出包括 XLSX、HTML、CSV 和 JSON。Excel/WPS 请打开硬件巡检明细.xlsx，编号保持原值。
    “内存序列号补录”一台服务器占三列（A:C、D:F、G:I……）；整机序列号只放各组第三列顶部。填各组第一列，第三列自动拼接。
    若要删除前两列，先将第三列结果复制并原位选择性粘贴为值，再删除。
@@ -22,13 +22,14 @@
 四、签名与隐私
 当前发布包未签名，Windows可能显示SmartScreen提示；免费签名申请尚未确认提交成功。
 软件仅在本机读取日志，不联网、不上传、不连接或修改服务器。
-巡检结论反映采集包时点，导出含设备地址和序列号，请妥善保存。
+巡检结论只适用于采集时点和已解析的 BMC 记录。可核实的内存换件前告警仅保留在历史，换件后的新异常仍提示。仅占位的硬盘不进入明细。
+导出含设备地址和序列号，请妥善保存。
 
 项目与更新：https://github.com/Qeao-zl/bmc-log-inspector
-本版本发布页：https://github.com/Qeao-zl/bmc-log-inspector/releases/tag/v1.4.16
-Windows ZIP：https://github.com/Qeao-zl/bmc-log-inspector/releases/download/v1.4.16/ServerLogInspector_v1.4.16.zip
-SHA256 校验：https://github.com/Qeao-zl/bmc-log-inspector/releases/download/v1.4.16/SHA256SUMS.txt
-在下载目录打开 PowerShell，运行 Get-FileHash -LiteralPath './ServerLogInspector_v1.4.16.zip' -Algorithm SHA256，与校验文件核对。
+本版本发布页：https://github.com/Qeao-zl/bmc-log-inspector/releases/tag/v1.4.17
+Windows ZIP：https://github.com/Qeao-zl/bmc-log-inspector/releases/download/v1.4.17/ServerLogInspector_v1.4.17.zip
+SHA256 校验：https://github.com/Qeao-zl/bmc-log-inspector/releases/download/v1.4.17/SHA256SUMS.txt
+在下载目录打开 PowerShell，运行 Get-FileHash -LiteralPath './ServerLogInspector_v1.4.17.zip' -Algorithm SHA256，与校验文件核对。
 详细说明见同目录README.md。
 
 CPU与内存：右侧新增CPU、内存标签，逐项查看配置和日志来源。左侧显示服务器序列号；相同BMC地址、不同序列号的设备分别展示，可按序列号搜索。空DIMM槽位单独列出，缺失字段不推断为健康。
@@ -42,16 +43,16 @@ x86 / AMI LCOC 支持（v1.4.7）
 内存可纠正ECC显示黄色；明确不可纠正ECC或电源硬件失败显示红色。电源输入异常显示黄色，不直接认定电源模块损坏。
 SEL恢复事件保留在历史；实时传感器状态优先。正常在位位、关机和未提供传感器不当作硬件损坏。
 CPU、内存清单来自BIOS缓存，不以缓存Health=OK覆盖当前告警。MEM_STATUS编号与物理DIMM槽位未核验，不强行关联。
-未取得RAID物理盘、阵列状态时明确显示数据缺项；USB设备不当作业务硬盘。
+未取得 RAID 物理盘、阵列状态时不输出相关告警；USB设备不当作业务硬盘。
 采集时间取文件名，时区尚未核验；2000年等时钟异常事件保留原始时间，不认定为近期故障。
 仅读取硬件日志白名单，不加载包内密钥、账户等配置。公开仓库与软件包不包含客户日志。
 
 
-v1.4.7：补充XFUSION x86 LogCollect格式兼容。支持Fan1 Front/Rear双转子转速；内存及直通盘仅有槽位、缺少有效资产信息时标记数据不完整，不计入确认在位数量，不将默认OK/Normal作为健康结论。明确故障字段仍保留。未知槽位保留在导出清单中并注明，便于追溯。
+v1.4.7：补充XFUSION x86 LogCollect格式兼容。支持Fan1 Front/Rear双转子转速；内存及直通盘仅有槽位、缺少有效资产信息时标记数据不完整，不计入确认在位数量，不将默认OK/Normal作为健康结论。明确故障字段仍保留。仅有占位记录的硬盘不进入明细；原始日志仍可追溯。
 
 
 v1.4.8 多厂商日志支持
-新增HDM .7z封装的SDS、独立.sds解析：读取BaseBoard FRU、CPU/内存清单、传感器、LSI物理盘槽位及按盘序列号关联逻辑卷。同包二进制事件尚未解码，会显示数据缺项；不会宣布整机无异常。7z展开上限256MB，SDS内部展开上限512MB，硬件成员上限16MB，不加载密钥与账户配置。
+新增HDM .7z封装的SDS、独立.sds解析：读取BaseBoard FRU、CPU/内存清单、传感器、LSI物理盘槽位及按盘序列号关联逻辑卷。同包二进制事件尚未解码；结论只适用于已解析的记录。7z展开上限256MB，SDS内部展开上限512MB，硬件成员上限16MB，不加载密钥与账户配置。
 Lenovo .tzz、HPE .ahs现会出现在目录导入结果中，并在读取失败详情明确标注尚不支持解码；不静默忽略、不判断健康。其他HDM固件结构可能不兼容。
 现有XFUSION/Huawei/KunLun的dump_info TAR格式继续使用原解析；只做格式验证，不生成客户批次分析报告。
 源码运行需安装requirements-dev.txt；便携包已包含7z依赖，无需额外安装。

@@ -52,8 +52,29 @@ class ParserTests(unittest.TestCase):
         self.assertTrue(any(x['level'] == '近期' for x in h['findings']))
         self.assertEqual(len(h['history']), 1)
 
-    def test_missing_is_not_healthy(self):
-        self.assertEqual(parse(self.package({}))['status'], '数据缺项')
+    def test_missing_is_not_reported_as_alarm(self):
+        self.assertEqual(parse(self.package({}))['status'], '未见当前异常')
+
+    def test_unknown_storage_is_omitted_but_explicit_disk_error_still_exports(self):
+        storage = ('RAID Controller #0 Information\nController Name : Demo\nController Health : Unknown\n'
+                   'Logical Drive Information\nTarget ID : 0\nState : Unknown\n'
+                   'Physical Drives Information\nID : 0\nDevice Name : DiskPlaceholder\n'
+                   'Serial Number : N/A\nHealth Status : Normal\nFirmware State : Unknown\n')
+        p = self.package({'RAID_Controller_Info.txt': storage})
+        result = scan([p])
+        h = result['hosts'][0]
+        self.assertEqual(h['findings'], [])
+        self.assertEqual(h['disks'], [])
+        self.assertEqual(h['components']['存储'], '')
+        out = p.parent / 'report'
+        html = export(result, out).read_text(encoding='utf8')
+        self.assertNotIn('数据缺项', html)
+        self.assertNotIn('DiskPlaceholder', (out / '硬盘明细.csv').read_text(encoding='utf-8-sig'))
+        failed = self.package({'RAID_Controller_Info.txt': storage +
+                               'ID : 1\nDevice Name : DiskFailed\nHealth Status : Failed\n'})
+        h = parse(failed)
+        self.assertEqual(h['status'], '故障')
+        self.assertEqual([d['Device Name'] for d in h['disks']], ['DiskFailed'])
 
     def test_raid0_not_fault(self):
         r = raid_parse('RAID Controller #0 Information\nController Name : Test\nController Health : Normal\n'
@@ -147,7 +168,7 @@ class ParserTests(unittest.TestCase):
 
     def test_old_uce_not_current_failure(self):
         h = parse(self.package({'fdm_output': '2026-07-23 03:59:42 UTC: [Major Warning],DIMM140 uncorrect error'}))
-        self.assertEqual(h['status'], '数据缺项')
+        self.assertEqual(h['status'], '未见当前异常')
         self.assertTrue(any('不可纠正' in x['message'] for x in h['history']))
 
     def test_confirmed_disk_failure_red(self):
@@ -159,6 +180,56 @@ class ParserTests(unittest.TestCase):
         h=parse(self.package({'fdm_output':'2026-11-16 06:00:00 UTC: DIMM120 correctable error rate exceeded threshold'}))
         self.assertEqual(h['status'],'警告')
         self.assertTrue(any(x.get('severity')=='警告' for x in h['findings']))
+
+    def test_verified_replacement_splits_slot_events_without_hiding_current_alert(self):
+        header = 'slot(col 1),dimm location(col 2),dimm name(col 3),size(col 4),sn(col 5),health(col 6)\n'
+        row = 'Memory0,Board,DIMM120,64 GB,0123ABCD,OK\n'
+        base = ('2026-11-16T06:42:25+00:00 DEMO0000000000000001 sensor_alarm: '
+                '15,2026-11-16 06:42:24,Normal,0x01000041,Asserted,'
+                'DIMM120 is replaced from SN(1111000011223344) to SN(222200000123ABCD).')
+        ce = '2026-11-16 06:30:00 UTC: DIMM120 correctable error rate exceeded threshold'
+        def run(remote=base, mem=row, fdm=ce, active=BASE['current_event.txt']):
+            return parse(self.package({'fruinfo.txt': FRU, 'remote_log': remote,
+                                       'mem_info': header + mem, 'fdm_output': fdm,
+                                       'current_event.txt': active}))
+        h = run(base + '\n' + base)
+        self.assertEqual(h['status'], '未见当前异常')
+        swap, prior = h['history']
+        self.assertEqual(swap['level'], '换件记录')
+        self.assertIn('1111000011223344 → 222200000123ABCD', swap['message'])
+        self.assertIn('14:42:24', swap['message'])
+        self.assertEqual(prior['level'], '换件前记录')
+        self.assertEqual(prior['evidence'], ce)
+        self.assertFalse(any(x['component'] == 'DIMM120' for x in h['findings']))
+
+        other_time = ce.replace('06:30:00', '06:42:24')
+        later = ce.replace('06:30:00', '06:50:00')
+        other_slot = ce.replace('DIMM120', 'DIMM121')
+        h = run(fdm='\n'.join((ce, other_time, later, other_slot)),
+                active='Major Warning: DIMM120 uncorrectable ECC')
+        self.assertEqual(h['status'], '故障')
+        self.assertTrue(any(x['level'] == '当前' and x['component'] == '活动告警' for x in h['findings']))
+        self.assertTrue(any(x['component'] == 'DIMM121' and x['evidence'] == other_slot for x in h['findings']))
+        item = next(x for x in h['findings'] if x['component'] == 'DIMM120')
+        self.assertEqual(item['evidence'], later)
+        self.assertIn('2条', item['message'])  # The exact cutoff second is not dropped.
+
+        for label, remote, mem in (
+            ('no evidence', '', row),
+            ('wrong host', base.replace('DEMO0000000000000001','OTHER0000001'), row),
+            ('empty inventory', base, ''),
+            ('SN mismatch', base, row.replace('0123ABCD', '0000ABCD')),
+            ('duplicate slot', base, row * 2),
+            ('same eight digit suffix on both', base.replace('1111000011223344','111100000123ABCD'), row),
+            ('old SN may just be shortened', base.replace('1111000011223344','0123ABCD'), row),
+            ('invalid clock', base.replace('06:42:25', '06:52:25'), row),
+            ('future swap', base.replace('06:42:', '07:42:'), row),
+            ('conflicting replacement', base + '\n' + base.replace('1111000011223344','3333000011223344'), row),
+            ('later removal', base + '\n' + base.replace('06:42:', '06:54:').replace('222200000123ABCD','NO DIMM'), row),
+        ):
+            with self.subTest(label=label):
+                h = run(remote=remote, mem=mem)
+                self.assertTrue(any(x['component'] == 'DIMM120' for x in h['findings']))
 
     def test_active_warning_not_red(self):
         h=parse(self.package({'current_event.txt':'Minor Warning: CPU1 temperature high'}))

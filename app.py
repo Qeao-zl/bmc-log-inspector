@@ -90,7 +90,7 @@ class App(tk.Tk):
             button.configure(text=f'{filter_label(label)} {count}',
                              style='Selected.Filter.TButton' if self.filter.get()==label else 'Filter.TButton')
         self.empty.place_forget()
-        order=sorted(range(len(hosts)),key=lambda i:{'故障':0,'警告':1,'数据缺项':2}.get(hosts[i]['status'],3))
+        order=sorted(range(len(hosts)),key=lambda i:{'故障':0,'警告':1}.get(hosts[i]['status'],3))
         for i in order:
             h=hosts[i]
             model=h.get('model') or MISSING
@@ -171,7 +171,7 @@ class App(tk.Tk):
         self.alert_count.set(f"本机检查事项 {len(findings)} 项 · 选择一项查看原文依据" if findings
                              else '结论仅适用于采集时点和已识别项目。')
         self.alert_tree.delete(*self.alert_tree.get_children())
-        severity_order={'故障':0,'警告':1,'数据缺项':2}
+        severity_order={'故障':0,'警告':1}
         for index in sorted(range(len(findings)),key=lambda i:severity_order.get(findings[i].get('severity'),3)):
             item=findings[index]
             severity=item.get('severity',item['level'])
@@ -214,7 +214,7 @@ class App(tk.Tk):
         for g in GROUPS:
             n=len(self.parts.get(g,()))
             state=f'可查看 {n} 条记录' if n else '未提供明细'
-            summary=components.get('存储' if g=='硬盘' else g,state)
+            summary=components.get('存储' if g=='硬盘' else g) or state
             desc={'CPU':'型号 · 核数 · 插槽','内存':'容量 · DIMM 槽位 · 状态','硬盘':'槽位 · 容量 · RAID / SMART',
                   '风扇':'转速 RPM · 状态','电源':'输入 · 输出 · 状态','温度':'温度读数 · 采集覆盖'}[g]
             if g=='内存' and n:

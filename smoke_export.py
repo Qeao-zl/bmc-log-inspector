@@ -1,4 +1,5 @@
 """Synthetic end-to-end export check for the source or the packaged Windows EXE."""
+import json
 from pathlib import Path
 import subprocess
 import sys
@@ -16,14 +17,30 @@ def verify_export(command, work):
            ' Product Name : SYNTHETIC-PSU\n Product Serial Number : PSU0\n'
            'FRU Device Description : Builtin FRU Device (FRUID 0, BMC)\n'
            ' Product Name : SYNTHETIC-SERVER\n Product Serial Number : 0000012345\n')
-    memory = 'Slot(col 1),DIMM Name(col 2),Part Number(col 3),SN(col 4),Size(col 5)\n'
+    memory = 'Slot(col 1),DIMM Name(col 2),Part Number(col 3),SN(col 4),Size(col 5),Health(col 6)\n'
     for n,sn in enumerate(SERIALS, 1):
-        memory += f'Memory{n},DIMM_{n},0000123,{sn},64 GB\n'
+        memory += f'Memory{n},DIMM{n:03d},0000123,{sn},64 GB,OK\n'
     with ZipFile(folder / 'Datacollect_SYNTHETIC_20261127120000.zip', 'w') as z:
         z.writestr('dump_info/AppDump/FruData/fruinfo.txt', fru)
         z.writestr('dump_info/mem_info', memory)
+        z.writestr('dump_info/current_event.txt', 'System in health state.')
+        z.writestr('dump_info/LogDump/remote_log',
+                   '2026-11-27T03:55:01+00:00 0000012345 sensor_alarm: '
+                   '1,2026-11-27 03:55:00,Normal,0x01000041,Asserted,'
+                   'DIMM001 is replaced from SN(0000000011223344) to SN(1234567800098541).')
+        z.writestr('dump_info/fdm_output',
+                   '2026-11-27 03:30:00 UTC: DIMM001 correctable error rate exceeded threshold')
+        z.writestr('dump_info/RAID_Controller_Info.txt',
+                   'Physical Drives Information\nID : 0\nDevice Name : Placeholder\n'
+                   'Model : N/A\nSerial Number : N/A\nCapacity : N/A\nHealth Status : Normal')
     out = work / 'synthetic-output'
     subprocess.run([*command, '--scan', str(inputs), '--out', str(out)], cwd=work, check=True, timeout=45)
+    analysis = json.loads((out / '分析结果.json').read_text(encoding='utf-8'))
+    host, = analysis['hosts']
+    if analysis['errors'] or host['findings'] or host['disks'] or host['status'] != '未见当前异常':
+        raise RuntimeError('Packaged review should omit old alerts and unobserved disks')
+    if {x['level'] for x in host['history']} != {'换件记录', '换件前记录'}:
+        raise RuntimeError('Packaged review should preserve replacement and old ECC evidence')
     with ZipFile(out / '硬件巡检明细.xlsx') as z:
         def cells(i, refs):
             xml = ET.fromstring(z.read(f'xl/worksheets/sheet{i}.xml'))

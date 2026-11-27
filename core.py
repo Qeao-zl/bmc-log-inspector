@@ -8,14 +8,14 @@ from memory_sheets import serial_sheets
 from fru_identity import product_fields
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from functools import lru_cache
 
-VERSION = '1.4.16'
+VERSION = '1.4.17'
 TARGETS = {'current_event.txt', 'sensor_info.txt', 'fdm_output', 'maintenance_log',
            'RAID_Controller_Info.txt', 'SMARTAttribute', 'cpu_info', 'mem_info',
            'fan_info.txt', 'psu_info.txt', 'dump_log', 'time_zone.txt', 'SAS_Log',
-           'SATA_Log', 'fruinfo.txt', 'net_info.txt'}
+           'SATA_Log', 'fruinfo.txt', 'net_info.txt', 'remote_log'}
 MAX_MEMBER = 64 * 1024 * 1024
 MAX_TOTAL = 2 * 1024 * 1024 * 1024
 DEFAULT_RULES = [
@@ -70,6 +70,8 @@ def read_archive(path):
                 if name.rsplit('/', 1)[-1] not in TARGETS and not allowed_member(name):
                     continue
                 if m.size > MAX_MEMBER:
+                    if name.rsplit('/', 1)[-1] == 'remote_log':
+                        continue  # Optional source: preserve the rest of the inspection.
                     raise ValueError('日志文件超过64MB安全上限: ' + name)
                 data = t.extractfile(m).read(MAX_MEMBER + 1)
                 if name.endswith('inventory.json.gz'):
@@ -90,6 +92,8 @@ def read_archive(path):
                     with z.open(m) as stream:
                         read_tar(stream, name + '!')
                 elif name.rsplit('/', 1)[-1] in TARGETS:
+                    if name.rsplit('/', 1)[-1] == 'remote_log' and m.file_size > MAX_MEMBER:
+                        continue
                     budget[0] += m.file_size
                     if m.file_size > MAX_MEMBER or budget[0] > MAX_TOTAL:
                         raise ValueError('日志超过安全上限')
@@ -97,7 +101,7 @@ def read_archive(path):
     else:
         with open(path, 'rb') as f:
             read_tar(f)
-    if not texts:
+    if not any(k.rsplit('/', 1)[-1] != 'remote_log' for k in texts):
         raise ValueError('未识别到LogCollect硬件日志，不支持此文件格式')
     return texts
 
@@ -201,6 +205,24 @@ def beijing_delta_hours(tz_text):
     return 8.0 if 'UTC' in s.upper() else 0.0
 
 
+_UNKNOWN_VALUES = {'', '-', '--', 'n/a', 'na', 'n.a.', 'not available', 'unknown', 'none',
+                   'not supported', 'unavailable', 'not applicable', '未提供', '未识别', '未知'}
+
+
+def _observed(value):
+    return value is not None and str(value).strip().casefold() not in _UNKNOWN_VALUES
+
+
+def _disk_observed(disk):
+    if not disk.get('inventory_incomplete') and any(
+            _observed(disk.get(key)) for key in ('Model', 'Serial Number', 'Capacity')):
+        return True
+    health = disk.get('Health Status', '').strip().casefold()
+    state = disk.get('Firmware State', '').strip().casefold()
+    return ((_observed(health) and health not in ('normal', 'ok', '未判定（仅槽位记录）'))
+            or (_observed(state) and state not in ('normal', 'ok')))
+
+
 def raid_parse(text):
     result = {k: [] for k in ('controllers', 'vds', 'arrays', 'disks')}
     section = None
@@ -236,7 +258,7 @@ def raid_parse(text):
         if item is not None:
             item[key] = val
     for disk in result['disks']:
-        disk['inventory_incomplete']=all(disk.get(k,'').strip().lower() in ('','n/a','unknown','na') for k in ('Model','Serial Number','Capacity'))
+        disk['inventory_incomplete']=not any(_observed(disk.get(k)) for k in ('Model','Serial Number','Capacity'))
         if disk['inventory_incomplete'] and disk.get('Health Status')=='Normal':
             disk['Reported Health Status']='Normal'
             disk['Health Status']='未判定（仅槽位记录）'
@@ -255,12 +277,74 @@ def _component_of(line):
     return m[0] if m else '硬件事件'
 
 
+_DIMM_REPLACEMENT = re.compile(
+    r'^(?P<logged>\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d))'
+    r'\s+(?P<host>[\w.-]+)\s+sensor_alarm:\s*\d+,'
+    r'\s*(?P<occurred>\d{4}-\d\d-\d\d \d\d:\d\d:\d\d),'
+    r'\s*Normal,\s*0x01000041,\s*Asserted,\s*(?P<slot>DIMM[0-9]+) is replaced from '
+    r'SN\((?P<old>[A-Za-z0-9-]{4,64}|NO DIMM)\) to SN\((?P<new>[A-Za-z0-9-]{4,64}|NO DIMM)\)\.\s*$',
+    re.I,
+)
+
+
+def _dimm_replacements(texts, server_sn, sampled_at, snapshots):
+    """Preserve replacement evidence; require a matching current identity to use it as a cutoff."""
+    groups = defaultdict(list)
+    recorded = set()
+    if not sampled_at or server_sn == '未识别':
+        return groups, {}
+    beijing = timezone(timedelta(hours=8))
+    for file, raw in texts.items():
+        if file.rsplit('/', 1)[-1] != 'remote_log':
+            continue
+        for line_no, line in enumerate(raw.splitlines(), 1):
+            if 'replaced from sn(' not in line.lower():
+                continue
+            match = _DIMM_REPLACEMENT.fullmatch(line)
+            if not match or match['host'].upper() != server_sn.upper():
+                continue
+            try:
+                logged = datetime.fromisoformat(match['logged'].replace('Z', '+00:00'))
+                event = datetime.fromisoformat(match['occurred']).replace(tzinfo=logged.tzinfo)
+            except ValueError:
+                continue
+            if abs((logged - event).total_seconds()) > 120:
+                continue
+            when = event.astimezone(beijing).replace(tzinfo=None)
+            slot, old, new = (match[key].upper() for key in ('slot', 'old', 'new'))
+            invalid = {'UNKNOWN', 'NONE', 'NULL', 'N-A', '----'}
+            if when > sampled_at or old == new or {old, new} & invalid:
+                continue
+            fingerprint = (slot, when, old, new)
+            if fingerprint in recorded:
+                continue
+            recorded.add(fingerprint)
+            groups[slot].append((when, old, new, file, line_no, line))
+    cutoffs = {}
+    for slot, rows in groups.items():
+        rows.sort(key=lambda row: row[0])
+        when, old, new, *_ = rows[-1]
+        current = snapshots.get(slot, [])
+        if len(current) != 1 or inventory_presence(current[0]) != 'present':
+            continue
+        if len(rows) > 1 and rows[-2][0] == when:
+            continue  # Conflicting replacements at the same second.
+        sn = current[0].get('sn', '').strip().upper()
+        short_match = re.fullmatch(r'[0-9A-F]{8}', sn) and len(new) > 8 and new.endswith(sn)
+        if old != 'NO DIMM' and new != 'NO DIMM' and sn and (sn == new or short_match):
+            if min(len(old), len(new)) >= 8 and old[-8:] == new[-8:]:
+                if min(len(old), len(new)) == 8 or sn != new:
+                    continue  # An abbreviated identity cannot distinguish the two parts.
+            cutoffs[slot] = when
+    return groups, cutoffs
+
+
 def parse(path, days=7):
     path = Path(path)
     if path.suffix.lower() in ('.ahs','.tzz'):
         raise ValueError('已识别'+('HPE AHS' if path.suffix.lower()=='.ahs' else 'Lenovo XCC TZZ')+'格式；当前版本尚不支持可靠解码，请提供同设备的文本/CSV/HTML服务日志；未作健康判断')
     if path.suffix.lower() in ('.7z','.sds'):
-        h=parse_hdm(read_hdm(path),path,days);classify(h);return h
+        h=parse_hdm(read_hdm(path),path,days,observed=_observed);classify(h);return h
     texts = read_archive(path)
     if not texts:raise ValueError('未识别受支持的硬件日志结构，未作健康判断')
     if any(k.endswith("LCOC/FRU_Data") for k in texts):
@@ -330,9 +414,10 @@ def parse(path, days=7):
         h['findings'].append(dict(level=level, component=component, message=message, file=file, line=line, evidence=evidence))
 
     current = re.sub(r'\s+', ' ', get('current_event.txt')).strip()
+    no_active_alarm = bool(re.fullmatch(r'System in health state\.?', current, re.I))
     if not current:
         add('缺项', '活动告警', '缺少活动告警快照')
-    elif re.fullmatch(r'System in health state\.?', current, re.I):
+    elif no_active_alarm:
         h['components']['活动告警'] = '无活动告警'
     else:
         add('当前', '活动告警', '存在活动告警，请查看原文', source('current_event.txt'), 1, current[:500])
@@ -344,28 +429,25 @@ def parse(path, days=7):
         add('缺项', '存储', '未取得控制器或物理盘状态')
     for c in raid['controllers']:
         health = c.get('Controller Health', 'N/A')
-        if health in ('N/A', 'Unknown', ''):
+        if not _observed(health):
             add('缺项', '存储', '控制器状态不可读', source('RAID_Controller_Info.txt'), c['line'])
-        elif health != 'Normal':
+        elif health.casefold() not in ('normal','ok'):
             add('当前', '存储', '控制器状态 ' + health, source('RAID_Controller_Info.txt'), c['line'])
-        if c.get('BBU Health') not in (None, 'N/A', 'Normal', 'Unknown', ''):
+        if _observed(c.get('BBU Health')) and c['BBU Health'].casefold() not in ('normal', 'ok'):
             add('当前', '存储', '缓存保护状态 ' + c['BBU Health'], source('RAID_Controller_Info.txt'), c['line'])
     for v in raid['vds']:
-        if v.get('State') != 'Optimal':
-            add('缺项' if v.get('State') in ('N/A', None) else '当前', '存储',
+        if _observed(v.get('State')) and v['State'].casefold() != 'optimal':
+            add('当前', '存储',
                 'VD ' + v.get('Target ID', '?') + ' 状态 ' + v.get('State', '未提供'), source('RAID_Controller_Info.txt'), v['line'])
     for d in raid['disks']:
         if d.get('inventory_incomplete'):
             add('缺项','硬盘',d.get('Device Name','')+' 仅有槽位记录，型号、序列号和容量未提供，不能确认在位及健康状态',source('RAID_Controller_Info.txt'),d['line'])
-        if d.get('Health Status') not in ('Normal', None, 'N/A', '未判定（仅槽位记录）'):
+        if _observed(d.get('Health Status')) and d['Health Status'].casefold() not in ('normal', 'ok', '未判定（仅槽位记录）'):
             add('当前', '硬盘', d.get('Device Name', '') + ' 健康状态 ' + d['Health Status'], source('RAID_Controller_Info.txt'), d['line'])
         if d.get('Firmware State', '').upper() in ('FAILED', 'OFFLINE', 'UNCONFIGURED BAD'):
             add('当前', '硬盘', d.get('Device Name', '') + ' ' + d['Firmware State'], source('RAID_Controller_Info.txt'), d['line'])
-    known_disks=sum(not d.get('inventory_incomplete') for d in raid['disks'])
-    missing_disks=len(raid['disks'])-known_disks
-    h['components']['存储'] = f'{known_disks}盘 / {len(raid["vds"])}卷' if raid['disks'] else '状态缺失'
-    if missing_disks:h['components']['存储']+=f'；{missing_disks}个槽位信息不完整'
 
+    dimm_snapshots = defaultdict(list)
     for component, file, sep in [('CPU', 'cpu_info', ','), ('内存', 'mem_info', ','), ('风扇', 'fan_info.txt', '|'), ('电源', 'psu_info.txt', '|')]:
         text = get(file)
         rows = []
@@ -379,21 +461,25 @@ def parse(path, days=7):
                 rows.append((ln, vals))
         if component == '内存':
             inventory=memory_inventory({file:text})
+            for row in inventory:
+                slot = row.get('dimm name', '').upper()
+                if re.fullmatch(r'DIMM[0-9]+', slot):
+                    dimm_snapshots[slot].append(row)
             unknown=[r for r in inventory if inventory_presence(r)=='unknown']
             if unknown:
                 add('缺项','内存',f'{len(unknown)}个内存槽位信息不完整，不能确认在位或健康状态',source(file),unknown[0]['line'])
-            for r in unknown:
-                if r.get('health','').lower() not in ('ok','unknown','n/a','','未判定'):
+            for r in inventory:
+                if inventory_presence(r) == 'empty':
+                    continue
+                if _observed(r.get('health')) and r['health'].casefold() not in ('ok','normal','未判定'):
                     add('当前','内存',r.get('dimm name',r.get('slot',''))+' '+r['health'],source(file),r['line'])
             known_lines={r['line'] for r in inventory if inventory_presence(r)=='present'}
             rows=[(ln,v) for ln,v in rows if ln in known_lines]
-        h['components'][component] = f'{len(rows)}个在位' if rows else '缺项'
+        h['components'][component] = f'{len(rows)}个在位' if rows else ''
         if not rows:
             add('缺项', component, '未取得有效部件清单', source(file))
         for ln, v in rows:
-            if component == '内存' and v and v[-1] != 'OK':
-                add('当前', component, v[2] + ' ' + v[-1], source(file), ln)
-            if component in ('CPU', '电源') and len(v) > 1 and v[1] != 'present':
+            if component in ('CPU', '电源') and len(v) > 1 and _observed(v[1]) and v[1].casefold() != 'present':
                 add('当前', component, v[0] + ' ' + v[1], source(file), ln)
         if component == '风扇':
             speeds = [speed for _,v in rows if len(v)>3 for speed in fan_speeds(v[3])]
@@ -407,8 +493,15 @@ def parse(path, days=7):
         add('缺项', '传感器', '缺少温度、电压传感器快照')
     for ln, line in enumerate(sensor.splitlines(), 1):
         v = [x.strip() for x in line.split('|')]
-        if len(v) > 4 and v[3] in ('degrees C', 'Volts', 'RPM', 'Watts') and v[4] not in ('ok', 'na', 'ns', ''):
+        if len(v) > 4 and v[3] in ('degrees C', 'Volts', 'RPM', 'Watts') and _observed(v[4]) and v[4].casefold() not in ('ok', 'ns'):
             add('当前', '传感器', v[1] + ' ' + v[2] + ' ' + v[3] + ' 状态 ' + v[4], source('sensor_info.txt'), ln, line)
+
+    replacements, cutoffs = _dimm_replacements(texts, sn, base_dt, dimm_snapshots)
+    for slot, rows in replacements.items():
+        for when, old, new, file, ln, evidence in rows:
+            h['history'].append(dict(level='换件记录', component=slot,
+                message=f'{slot}，BMC 于 {when} 记录序列号变化：{old} → {new}',
+                file=file, line=ln, evidence=evidence))
 
     events = defaultdict(list)
     rules = load_rules()
@@ -421,22 +514,32 @@ def parse(path, days=7):
                 continue
             cleared = bool(re.search(r'\b(?:deasserted|recovered|cleared|recovery)\b', line, re.I))
             date = re.search(r'\d{4}-\d\d-\d\d \d\d:\d\d:\d\d', line)
-            when = datetime.fromisoformat(date[0]) if date else None
+            try:
+                when = datetime.fromisoformat(date[0]) if date else None
+            except ValueError:
+                when = None
             if when:
                 when += timedelta(hours=8 if re.search(r'\bUTC\b', line, re.I) else delta)
             component = _component_of(line)
+            slot = re.search(r'\bDIMM[0-9]+\b', line, re.I)
+            cutoff = cutoffs.get(component.upper()) if slot and slot[0].upper() == component.upper() else None
             kind = rule['name'] + ('（恢复记录）' if cleared else '')
+            is_memory = rule['name'] in ('内存可纠正错误超阈值', '内存不可纠正错误', '内存故障预测')
+            before_swap = bool(is_memory and cutoff and when and when < cutoff)
             recent = bool(not cleared and base_dt and when
                           and -7200 <= (base_dt - when).total_seconds() <= days * 86400)
-            events[(recent, component, kind)].append((when, ln, line, source(suffix)))
-    for (recent, component, kind), rows in events.items():
+            level = '换件前记录' if before_swap else '近期' if recent else '历史'
+            events[(level, component, kind)].append((when, ln, line, source(suffix)))
+    for (level, component, kind), rows in events.items():
         last = max(rows, key=lambda v: v[0] or datetime.min)
         first = min(rows, key=lambda v: v[0] or datetime.min)
         span = f'{first[0]} 至 {last[0]}' if first[0] and last[0] and first[0] != last[0] else str(last[0] or '时间未知')
         message = f'{component} {kind}，{len(rows)}条记录；{span}'
-        item = dict(level='近期' if recent else '历史', component=component, message=message,
+        if level == '换件前记录':
+            message += f"；早于该槽位换件识别时间 {cutoffs[component.upper()]}"
+        item = dict(level=level, component=component, message=message,
                     file=last[3], line=last[1], evidence=last[2])
-        (h['findings'] if recent else h['history']).append(item)
+        (h['findings'] if level == '近期' else h['history']).append(item)
 
     h['smart'] = []
     for name, text in texts.items():
@@ -457,10 +560,19 @@ def parse(path, days=7):
 
 
 def classify(h):
-    """Red requires an explicit fault in the current snapshot, not a historical event."""
+    """Report log-backed findings only; unknown values are not hardware alarms."""
+    h['findings'] = [item for item in h['findings'] if item['level'] != '缺项']
+    h['disks'] = [disk for disk in h.get('disks', []) if _disk_observed(disk)]
+    valid_volumes = sum(_observed(v.get('State')) or _observed(v.get('Type')) for v in h.get('vds', []))
+    storage = []
+    if h['disks']:
+        storage.append(f'{len(h["disks"])} 盘')
+    if valid_volumes:
+        storage.append(f'{valid_volumes} 卷')
+    h['components']['存储'] = ' / '.join(storage)
     for item in h['findings']:
         item['message'] = item['message'].replace('待复核', '').replace('需复核', '')
-        item['severity'] = '数据缺项' if item['level'] == '缺项' else '警告'
+        item['severity'] = '警告'
         proof = item['message'] if item['component'] != '活动告警' else item.get('evidence', '')
         explicit = re.search(r'\b(?:failed|failure|fault|offline|unconfigured bad|uncorrectable)\b|硬件故障', proof, re.I)
         cleared = re.search(r'\b(?:recovered|deasserted|cleared|no fault|no failure)\b', proof, re.I)
@@ -469,8 +581,8 @@ def classify(h):
         if item['component'] == '活动告警':
             item['message'] = '活动告警：' + item.get('evidence', '').strip()
     levels = {x['severity'] for x in h['findings']}
-    h['status'] = next((s for s in ('故障', '警告', '数据缺项') if s in levels), '未见当前异常')
-    priority = {'故障': 0, '警告': 1, '数据缺项': 2}
+    h['status'] = next((s for s in ('故障', '警告') if s in levels), '未见当前异常')
+    priority = {'故障': 0, '警告': 1}
     h['findings'].sort(key=lambda x: priority[x['severity']])
     h['problem_summary'] = '；'.join(dict.fromkeys(x['message'] for x in h['findings'])) or '未见当前异常'
 
@@ -581,7 +693,7 @@ def export(result, directory):
         for h in result['hosts']:
             yield [h['ip'], h.get('model', ''), h['sn'], h.get('vendor', ''), h['collected'],
                    h.get('time_basis', ''), h['status']] + [
-                       h['components'].get(k, '未提供') for k in ('CPU', '内存', '电源', '风扇', '存储')
+                       h['components'].get(k, '') for k in ('CPU', '内存', '电源', '风扇', '存储')
                    ] + ['；'.join(x['message'] for x in h['findings']), h['source'], h.get('ip_source',''), h.get('sn_source','')]
 
     def disk_rows():
@@ -598,7 +710,6 @@ def export(result, directory):
         keys=('slot','dimm name','dimm location','manufacturer','part number','size','memory type','speed','current speed','sn','firmware version','rank','bit width','health','source','line','note')
         for h in result['hosts']:
             rows=memory_inventory(h.get('texts',{}), raw=True)
-            if not rows: rows=[{'note':'未取得在位内存清单'}]
             for row in rows:
                 yield [h['ip'],h.get('model',''),h['sn'],h['collected']]+[row.get(k,'') for k in keys]
 
@@ -624,21 +735,21 @@ def export(result, directory):
              '.muted{color:#667}.fault{background:#FECACA;color:#991B1B}.warning{background:#FEF08A;color:#713F12}.missing{background:#E5E7EB}@media print{thead{display:table-header-group}tr{break-inside:avoid}}'
              '</style><h1>服务器硬件巡检报告</h1>',
              f'<p class="muted">生成时间 {datetime.now():%Y-%m-%d %H:%M}；设备 {len(result["hosts"])} 台；'
-             f'读取失败 {len(result["errors"])} 个包；结论对应日志采集时点；近期窗口 {result["recent_days"]} 天。</p>']
+             f'读取失败 {len(result["errors"])} 个包；结论仅适用于采集时点及可识别的日志记录；近期窗口 {result["recent_days"]} 天。</p>']
     if result.get('cancelled'):
         parts.append('<p>扫描已取消，本报告仅包含已完成部分。</p>')
     parts.append('<h2>结论汇总</h2><table><thead><tr><th>结论</th><th>台数</th></tr></thead><tbody>')
-    for status in ('故障', '警告', '数据缺项', '未见当前异常'):
+    for status in ('故障', '警告', '未见当前异常'):
         parts.append(f'<tr><td>{status}</td><td>{counts.get(status, 0)}</td></tr>')
     parts.append('</tbody></table>')
     parts.append('<h2>设备清单</h2><table><thead><tr>'
                  + ''.join('<th>' + v + '</th>' for v in ['BMC地址', '型号', '序列号', '采集时间', 'CPU', '内存', '电源', '风扇', '存储', '结论','具体问题'])
                  + '</tr></thead><tbody>')
     for h in result['hosts']:
-        row_class={'故障':'fault','警告':'warning','数据缺项':'missing'}.get(h['status'],'')
+        row_class={'故障':'fault','警告':'warning'}.get(h['status'],'')
         parts.append('<tr class="'+row_class+'">' + ''.join('<td>' + e(v) + '</td>' for v in
                                       [h['ip'], h.get('model', ''), h['sn'], h['collected']]
-                                      + [h['components'].get(k, '缺项') for k in ('CPU', '内存', '电源', '风扇', '存储')]
+                                      + [h['components'].get(k, '') for k in ('CPU', '内存', '电源', '风扇', '存储')]
                                       + [h['status'],h.get('problem_summary','')]) + '</tr>')
     parts.append('</tbody></table><h2>检查事项及依据</h2>')
     for h in result['hosts']:
@@ -646,13 +757,15 @@ def export(result, directory):
             continue
         parts.append('<h3>' + e((h.get('model') + '  ' if h.get('model') else '') + h['ip'] + ' / ' + h['sn']) + '</h3>')
         for item in h['findings']:
-            cls={'故障':'fault','警告':'warning','数据缺项':'missing'}.get(item.get('severity'),'')
+            cls={'故障':'fault','警告':'warning'}.get(item.get('severity'),'')
             parts.append('<p class="'+cls+'">【' + e(item.get('severity',item['level'])) + ' / '+e(item['level'])+'】' + e(item['message']) + '</p><pre>'
                          + e(item['file'] + ':' + str(item['line']) + '\n' + item['evidence']) + '</pre>')
         if h['history']:
             parts.append('<details><summary>历史记录（' + str(len(h['history'])) + '）</summary>')
             for item in h['history']:
-                parts.append('<p class="muted">' + e(item['message']) + '</p>')
+                parts.append('<p class="muted">' + e('【' + item['level'] + '】' + item['message']) + '</p>')
+                if item['level'] == '换件记录':
+                    parts.append('<pre>' + e(f"{item['file']}:{item['line']}\n{item['evidence']}") + '</pre>')
             parts.append('</details>')
     parts.append('<h2>采集包来源</h2>')
     for h in result['hosts']:

@@ -18,14 +18,14 @@ class LcocTests(unittest.TestCase):
   self.assertEqual(self.host('PSU_STATUS_01 | 0 | discrete | 0x0380')['status'],'故障')
  def test_off_not_fault(self):
   h=self.host('ACPI_PWR_STATUS | 0 | discrete | 0x2080')
-  self.assertEqual(h['status'],'数据缺项');self.assertIn('S5',h['problem_summary'])
+  self.assertEqual(h['status'],'未见当前异常');self.assertEqual(h['findings'], [])
  def test_alias_recovery(self):
   sel='1 | 05/27/2026 | 14:00:00 | Memory #0x7a | Correctable ECC | Asserted\n2 | 05/27/2026 | 14:01:00 | Memory MEM_STATUS_27 | Correctable ECC | Deasserted'
   raw='SEL Record ID : 0001\n Sensor Number : 7a\nSEL Record ID : 0002\n Sensor Number : 7a'
-  h=self.host('',sel,raw);self.assertEqual(len(h['history']),1);self.assertIn('恢复',h['history'][0]['message']);self.assertEqual(h['status'],'数据缺项')
+  h=self.host('',sel,raw);self.assertEqual(len(h['history']),1);self.assertIn('恢复',h['history'][0]['message']);self.assertEqual(h['status'],'未见当前异常')
  def test_old_clock_never_recent(self):
   h=self.host('', '1 | 01/01/2000 | 00:00:00 | Memory #0x7a | Uncorrectable ECC | Asserted')
-  self.assertEqual(h['status'],'数据缺项');self.assertIn('时钟',h['history'][0]['message'])
+  self.assertEqual(h['status'],'未见当前异常');self.assertIn('时钟',h['history'][0]['message'])
  def test_cached_inventory_not_health(self):
   texts={'tmp/LCOC/FRU_Data':'Product Serial : DEMO','conf/redfish/bios/inventory.json.gz':json.dumps({'Memory':[{'Id':'01','CapacityMiB':32768,'SerialNumber':'RAM1','Status':{'Health':'OK'}}]})}
   h=parse_lcoc(texts,Path('demo'));rows=memory_inventory(h['texts']);self.assertEqual(rows[0]['sn'],'RAM1');self.assertIn('缓存',rows[0]['health'])

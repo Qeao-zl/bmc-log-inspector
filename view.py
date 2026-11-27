@@ -21,7 +21,6 @@ NEUTRAL = ('#EEF1F5', INK)
 SEVERITY = {
     '故障': ('#FFF1F0', '#972524'),
     '警告': ('#FFF5E2', '#74490C'),
-    '数据缺项': ('#EDF0F5', '#455165'),
 }
 
 
@@ -115,7 +114,7 @@ class SoftButton(tk.Canvas):
         severity=self.opts['severity']
         if kind=='Tile' and severity in SEVERITY and not disabled:
             bg,unused=SEVERITY[severity]
-            border={'故障':'#E5A5AE','警告':'#EBD1A0','数据缺项':'#D3DCEA'}[severity]
+            border={'故障':'#E5A5AE','警告':'#EBD1A0'}[severity]
         if self.focus_get() is self and not disabled:border=ACCENT
         rounded(self,1,1,w-2,h-2,14 if card else 12,fill=bg,outline=border,width=1)
         labels=self.opts['text'].split('\n',2)
@@ -133,7 +132,7 @@ class SoftButton(tk.Canvas):
                     right=w-11
                     if severity in SEVERITY:
                         rounded(self,right-fw-14,37,right,61,10,fill={
-                            '故障':'#F9D5D9','警告':'#F9E5B6','数据缺项':'#E0E7F1'}[severity],outline='')
+                            '故障':'#F9D5D9','警告':'#F9E5B6'}[severity],outline='')
                         right-=7
                     self.create_text(right,49,text=label,anchor='e',font=fonts[2],fill=color)
                 return
@@ -574,7 +573,7 @@ def build(app,version):
     metrics.pack(fill='x',pady=(3,17))
     app.metric_buttons={}
     app.filter=tk.StringVar(value='全部')
-    for col,status in enumerate(('全部','故障','警告','数据缺项')):
+    for col,status in enumerate(('全部','故障','警告','未见当前异常')):
         style='Selected.Filter.TButton' if col==0 else 'Filter.TButton'
         button=SoftButton(metrics,text=filter_label(status)+' 0',style=style,height=32,width=60,
                           background=SIDEBAR,command=lambda value=status:app.set_filter(value))
@@ -681,7 +680,7 @@ def build(app,version):
 
 
 def filter_label(status):
-    return {'数据缺项':'缺项', '未见当前异常':'未见异常'}.get(status, status)
+    return {'未见当前异常':'未见异常'}.get(status, status)
 
 
 def build_inventory(app):
@@ -778,7 +777,7 @@ def build_inventory(app):
         app.part_strip.xview_scroll(-2 if event.delta>0 else 2,'units')
         return 'break'
     app.part_strip.bind('<Shift-MouseWheel>',wheel)
-    ttk.Label(page,text='在位、空槽、数据缺项分别显示；缺项不当作正常。',style='Muted.TLabel').pack(anchor='w',pady=(14,0))
+    ttk.Label(page,text='仅展示采集包中的资产记录，不代表未采集部件的状态。',style='Muted.TLabel').pack(anchor='w',pady=(14,0))
     build_part_dialog(app)
 
 

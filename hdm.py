@@ -53,7 +53,7 @@ def sections(text):
             if m:current[m[1].strip()]=m[2].strip()
 
 
-def parse_hdm(texts,path,days=7):
+def parse_hdm(texts,path,days=7,*, observed):
     fru=next((s for s in list(sections(texts.get('static/FruInfo.ini',''))) if s['title']=='BaseBoard'),{})
     stamp=re.search(r'_(\d{8})(?:\D|$)',path.name)
     date='未提供'
@@ -77,11 +77,11 @@ def parse_hdm(texts,path,days=7):
         for s in rows:
             for field in ('Status','Present Status','Redundant Status','Power Status'):
                 value=s.get(field)
-                if value and value.lower() not in ('normal','present','redundant normal','input normal, output normal'):
+                if observed(value) and value.lower() not in ('normal','present','redundant normal','input normal, output normal'):
                     add(group,s['title']+' '+field+'：'+value,'static/hardware_info.ini',s['line'])
     for n,line in enumerate(texts.get('static/sensor_info.ini','').splitlines(),1):
         c=[v.strip() for v in line.split('|')]
-        if len(c)>3 and c[2] in ('degrees C','Volts','RPM','Watts') and c[3].lower() not in ('ok','na','ns',''):
+        if len(c)>3 and c[2] in ('degrees C','Volts','RPM','Watts') and observed(c[3]) and c[3].lower() not in ('ok','ns'):
             add('传感器',c[0]+' '+c[1]+' '+c[2]+' 状态 '+c[3],'static/sensor_info.ini',n,evidence=line)
     if 'static/sensor_info.ini' not in texts:add('传感器','缺少传感器快照','',level='缺项')
     for file,text in list(texts.items()):
@@ -91,7 +91,7 @@ def parse_hdm(texts,path,days=7):
             block=m[2];fields={k.strip():v.strip() for line in block.splitlines() if ':' in line for k,v in [line.split(':',1)]}
             v={'controller':controller,'Target ID':m[1],'State':fields.get('Logical Device Status','未提供'),'Type':fields.get('RAID Level','未提供'),'line':text[:m.start()].count('\n')+1}
             h['vds'].append(v);volumes.append((v,set(re.findall(r'Serial Number\s+(\S+)',block))))
-            if v['State'].lower()!='optimal':add('存储','VD '+v['Target ID']+' 状态 '+v['State'],file,v['line'],level='缺项' if v['State']=='未提供' else '当前')
+            if observed(v['State']) and v['State'].lower()!='optimal':add('存储','VD '+v['Target ID']+' 状态 '+v['State'],file,v['line'])
         for m in re.finditer(r'^Device ID\s*:\s*(\S+)\s*\n(.*?)(?=^Device ID\s*:|\Z)',text,re.S|re.M):
             fields={k.strip():v.strip() for line in m[2].splitlines() if ':' in line for k,v in [line.split(':',1)]}
             status=fields.get('Status','未提供');sn=fields.get('Serial Number','')
@@ -99,7 +99,7 @@ def parse_hdm(texts,path,days=7):
             matches=[v for v,serials in volumes if sn and sn in serials]
             d['阵列']='; '.join('VD '+v['Target ID']+' / '+v['Type'] for v in matches) or ('JBOD' if status.upper()=='JBOD' else '未提供关联')
             h['disks'].append(d)
-            if status.lower() not in ('online','jbod','hot spare','unconfigured good'):add('硬盘',d['Device Name']+' 状态 '+status,file,d['line'],level='缺项' if status=='未提供' else '当前')
+            if observed(status) and status.lower() not in ('online','jbod','hot spare','unconfigured good'):add('硬盘',d['Device Name']+' 状态 '+status,file,d['line'])
     h['components']['存储']=f"{len(h['disks'])}盘 / {len(h['vds'])}卷"
     if not h['disks']:add('存储','未取得受支持的物理盘状态','',level='缺项')
     add('事件日志','SDS二进制事件记录尚未解码；当前仅检查硬件、传感器及存储快照','',level='缺项')

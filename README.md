@@ -21,20 +21,20 @@
 
 ## 下载
 
-**当前版本：v1.4.16（Windows 10/11 64 位）**
+**当前版本：v1.4.17（Windows 10/11 64 位）**
 
-- [下载 ServerLogInspector_v1.4.16.zip](https://github.com/Qeao-zl/bmc-log-inspector/releases/download/v1.4.16/ServerLogInspector_v1.4.16.zip)
-- [下载 SHA256SUMS.txt](https://github.com/Qeao-zl/bmc-log-inspector/releases/download/v1.4.16/SHA256SUMS.txt) · [查看本版本发布说明](https://github.com/Qeao-zl/bmc-log-inspector/releases/tag/v1.4.16)
+- [下载 ServerLogInspector_v1.4.17.zip](https://github.com/Qeao-zl/bmc-log-inspector/releases/download/v1.4.17/ServerLogInspector_v1.4.17.zip)
+- [下载 SHA256SUMS.txt](https://github.com/Qeao-zl/bmc-log-inspector/releases/download/v1.4.17/SHA256SUMS.txt) · [查看本版本发布说明](https://github.com/Qeao-zl/bmc-log-inspector/releases/tag/v1.4.17)
 
 在下载目录打开 PowerShell，校验 ZIP：
 
 ```powershell
-Get-FileHash -LiteralPath './ServerLogInspector_v1.4.16.zip' -Algorithm SHA256
+Get-FileHash -LiteralPath './ServerLogInspector_v1.4.17.zip' -Algorithm SHA256
 ```
 
 将输出的哈希与同版本 `SHA256SUMS.txt` 核对。完整解压后运行 `ServerLogInspector.exe`，不要混用不同版本的 EXE 和 `_internal`。
 
-v1.4.16 调整 XLSX 内存补录表头：服务器序列号仅写入每组三列的第三列，不合并。原有 XLSX、HTML、CSV 和 JSON 导出保留。完整变更见 [CHANGELOG.md](CHANGELOG.md)。
+v1.4.17 修复更换内存后旧告警仍出现在概览的问题。可确认换件前的同槽位内存错误移至历史；换件后新错误照常提示。巡检概览和报告只列出有 BMC 日志依据的异常，不再报数据缺项或只占位的硬盘条目。完整变更见 [CHANGELOG.md](CHANGELOG.md)。
 
 ## 界面预览
 
@@ -162,12 +162,11 @@ Excel/WPS 请打开 `硬件巡检明细.xlsx`。`00098541` 保留前导零，长
 |---|---|
 | 故障（红色） | 当前快照明确报告 Failed、Fault、Offline 等故障状态；不等于已定位需更换部件 |
 | 警告（黄色） | 当前警告、越限或近期错误记录；近期记录不等于未恢复的活动故障 |
-| 数据缺项（灰色） | 关键数据缺失、N/A，或采集时设备关机，不能当作健康 |
 | 未见当前异常 | 已识别项目未发现当前异常 |
 
 历史UCE记录单独保留，不自动升级成当前故障。BMC活动告警快照与近期日志记录分开展示。
 
-近期窗口默认 7 天（采集前 7 天，不是打开软件当天），可在界面调整为 1–365 天。
+近期窗口默认 7 天（采集前 7 天，不是打开软件当天），可在界面调整为 1–365 天。对于带换件记录的 LogCollect 采集包，工具核对同一槽位的换件时间、新序列号与当前内存清单。换件前的已识别内存事件仅在「历史记录」中显示；换件当时及之后的事件、BMC 活动告警和当前硬件异常仍按原规则提示。无法核对换件信息时，不自动降级。
 
 ## 告警规则
 
@@ -238,10 +237,11 @@ python -m PyInstaller --noconfirm --clean --onefile --windowed --name ServerLogI
 - 不解析所有 OEM 二进制 SEL，不支持任意 OS 日志或独立 smartctl JSON。
 - 不连接 BMC 实时读取，结论仅代表采集包时点状态。
 - 76 个采集包全量解析约 4–5 分钟，取决于磁盘和 CPU；解析在后台执行，可停止。
-- 关机设备的 RAID、硬盘、风扇数据为关机前记录，工具会标记为“数据缺项”而不是健康。
+- 无法读取的项目不作为异常；「未见当前异常」仅指已解析的 BMC 记录，不能据此认定未采集的部件健康。
 
 ## 验证
 
+- **v1.4.17**：复测四条内存换件记录，验证旧 ECC 仅进历史，明确硬盘故障及换件后的新告警仍保留。
 - **v1.4.16**：检查各组第三列的独立表头（含 Z 列之后）、无合并单元格，以及原有补录公式和序列号原值。
 - **v1.4.15**：检查横排各组独立引用、Z 列后的公式、前缀前导零，以及空前缀时保持日志原值；Windows 打包检查最终 EXE 的导出结果。
 - **v1.4.14**：同批 13 台采集包回归，修正 3 台整机身份；逐槽核对 240 个有效 DIMM 序列号。Windows 打包脚本用合成采集包检查最终 EXE 的 XLSX 导出。
@@ -295,7 +295,8 @@ python -m PyInstaller --noconfirm --clean --onefile --windowed --name ServerLogI
 
 ## 版本记录
 
-- **v1.4.16（当前）**：内存补录表的整机序列号只放各组第三列顶部（C1、F1、I1……），不再合并；补录公式与对应表保留。
+- **v1.4.17（当前）**：换件前的内存告警与当前异常分开，未采集的信息不作为告警。
+- **v1.4.16**：内存补录表的整机序列号只放各组第三列顶部（C1、F1、I1……），不再合并；补录公式与对应表保留。
 - **v1.4.15**：新增横排补录与服务器内存对应表；每台服务器一组三列，补录结果自动同步。
 - **v1.4.14 及更早版本**：完整历史见 [CHANGELOG.md](CHANGELOG.md)。
 
@@ -320,16 +321,16 @@ x86 / AMI LCOC 支持（v1.4.7）
 内存可纠正ECC显示黄色；明确不可纠正ECC或电源硬件失败显示红色。电源输入异常显示黄色，不直接认定电源模块损坏。
 SEL恢复事件保留在历史；实时传感器状态优先。正常在位位、关机和未提供传感器不当作硬件损坏。
 CPU、内存清单来自BIOS缓存，不以缓存Health=OK覆盖当前告警。MEM_STATUS编号与物理DIMM槽位未核验，不强行关联。
-未取得RAID物理盘、阵列状态时明确显示数据缺项；USB设备不当作业务硬盘。
+未取得 RAID 物理盘、阵列状态时不输出相关告警；USB设备不当作业务硬盘。
 采集时间取文件名，时区尚未核验；2000年等时钟异常事件保留原始时间，不认定为近期故障。
 仅读取硬件日志白名单，不加载包内密钥、账户等配置。公开仓库与软件包不包含客户日志。
 
 
-v1.4.7：补充XFUSION x86 LogCollect格式兼容。支持Fan1 Front/Rear双转子转速；内存及直通盘仅有槽位、缺少有效资产信息时标记数据不完整，不计入确认在位数量，不将默认OK/Normal作为健康结论。明确故障字段仍保留。未知槽位保留在导出清单中并注明，便于追溯。
+v1.4.7：补充XFUSION x86 LogCollect格式兼容。支持Fan1 Front/Rear双转子转速；内存及直通盘仅有槽位、缺少有效资产信息时标记数据不完整，不计入确认在位数量，不将默认OK/Normal作为健康结论。明确故障字段仍保留。仅有占位记录的硬盘不进入明细；原始日志仍可追溯。
 
 
 v1.4.8 多厂商日志支持
-新增HDM .7z封装的SDS、独立.sds解析：读取BaseBoard FRU、CPU/内存清单、传感器、LSI物理盘槽位及按盘序列号关联逻辑卷。同包二进制事件尚未解码，会显示数据缺项；不会宣布整机无异常。7z展开上限256MB，SDS内部展开上限512MB，硬件成员上限16MB，不加载密钥与账户配置。
+新增HDM .7z封装的SDS、独立.sds解析：读取BaseBoard FRU、CPU/内存清单、传感器、LSI物理盘槽位及按盘序列号关联逻辑卷。同包二进制事件尚未解码；结论只适用于已解析的记录。7z展开上限256MB，SDS内部展开上限512MB，硬件成员上限16MB，不加载密钥与账户配置。
 Lenovo .tzz、HPE .ahs现会出现在目录导入结果中，并在读取失败详情明确标注尚不支持解码；不静默忽略、不判断健康。其他HDM固件结构可能不兼容。
 现有XFUSION/Huawei/KunLun的dump_info TAR格式继续使用原解析；只做格式验证，不生成客户批次分析报告。
 源码运行需安装requirements-dev.txt；便携包已包含7z依赖，无需额外安装。
