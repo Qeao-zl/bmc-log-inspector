@@ -4,6 +4,7 @@ import io
 import json
 import re
 from datetime import datetime
+from fru_identity import DEVICE, product_fields
 
 
 def allowed_member(name):
@@ -17,6 +18,8 @@ def parse_lcoc(texts, path, days=7):
     def field(label):
         m=re.search(r'^\s*'+re.escape(label)+r'\s*:\s*(.*)$',get('FRU_Data'),re.M)
         return m[1].strip() if m else ''
+    identity = product_fields(get('FRU_Data'))
+    chassis_sn = field('Chassis Serial') if not DEVICE.search(get('FRU_Data')) else ''
     ips=[]
     for block in re.split(r'\n(?=\S)', get('network_info_status')):
         if re.match(r'(?:eth\d+|en\w+)\s',block):
@@ -27,8 +30,8 @@ def parse_lcoc(texts, path, days=7):
     if stamp:
         try: collected=datetime.strptime(stamp[1],'%Y%m%d-%H%M').strftime('%Y-%m-%d %H:%M:%S')
         except ValueError: pass
-    h=dict(ip=' / '.join(dict.fromkeys(ips)) or '未提供',sn=field('Product Serial') or field('Chassis Serial') or '未识别',
-           model=field('Product Name'),vendor=field('Product Manufacturer'),ip_source='LCOC network_info_status 物理网口',sn_source='FRU Product Serial',
+    h=dict(ip=' / '.join(dict.fromkeys(ips)) or '未提供',sn=identity['sn'] or chassis_sn or '未识别',
+           model=identity['model'],vendor=identity['vendor'],ip_source='LCOC network_info_status 物理网口',sn_source='FRU Product Serial' if identity['sn'] else 'FRU Chassis Serial' if chassis_sn else '未识别',
            source=str(path),collected=collected,collected_bmc='',time_basis='采集包文件名；时区未核验，SEL保留原始时间',
            texts=texts,findings=[],history=[],components={},recent_days=days,controllers=[],vds=[],arrays=[],disks=[],smart=[])
     def item(level,component,message,filename,line,evidence):
@@ -99,7 +102,7 @@ def parse_lcoc(texts, path, days=7):
                 if 0<=age.total_seconds()<=days*86400:add(sensor,message,'SEL_List',n,line,'近期')
             except ValueError:pass
     # Cached inventory is explicitly labelled and never overrides current sensors.
-    try:inventory=json.loads(get('inventory.json.gz') or '{}')
+    try:inventory=json.loads(get('inventory.json.gz') or '{}', parse_float=str)
     except (ValueError,TypeError):inventory={}
     def find_lists(obj,key):
         if isinstance(obj,dict):

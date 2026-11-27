@@ -1,0 +1,66 @@
+name: Publish Windows v1.4.14
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/release-v1.4.14.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-windows-v1.4.14
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Test and build
+        run: |
+          python -m pip install -r requirements-dev.txt
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -m unittest -v
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python build_portable.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $report = Get-Content dist/ui-smoke-1.4.14.json -Raw | ConvertFrom-Json
+          if ($report.version -ne '1.4.14' -or $report.gui -ne 'passed' -or $report.xlsx_export -ne 'passed') { throw 'Unexpected release version or smoke result' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-release-v1.4.14
+          path: |
+            dist/ServerLogInspector_v1.4.14.zip
+            dist/SHA256SUMS.txt
+          if-no-files-found: error
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-release-v1.4.14
+      - name: Verify package and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_COMMIT: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          sed -i 's/\r$//' SHA256SUMS.txt
+          grep -Ex '[0-9a-f]{64}  ServerLogInspector_v1\.4\.14\.zip' SHA256SUMS.txt
+          sha256sum -c SHA256SUMS.txt
+          gh release create v1.4.14 ServerLogInspector_v1.4.14.zip SHA256SUMS.txt \
+            --target "$RELEASE_COMMIT" --latest --title "ServerLogInspector v1.4.14" \
+            --notes "Windows 10/11 64 位便携版。修复电源 FRU 被误读为整机型号和序列号的问题；新增 XLSX 明细，保留 BMC 地址和序列号原值（含前导零和长编号）；HTML、CSV、JSON 保留。下载 Assets 中的 ZIP 和 SHA256SUMS.txt，校验后完整解压运行。本版未签名。"

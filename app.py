@@ -393,7 +393,7 @@ class App(tk.Tk):
             except (OSError, webbrowser.Error):
                 opened=False
             hint='' if opened else '\n如浏览器未自动打开，可在下方目录中手动打开 HTML 报告。'
-            messagebox.showinfo('导出完成','已导出全部服务器，包含HTML报告、CSV明细和JSON。'+hint+'\n'+str(value.parent))
+            messagebox.showinfo('导出完成','已导出全部服务器，包含 XLSX 明细、HTML 报告、CSV 和 JSON。Excel/WPS 请优先打开 XLSX，保留序列号原值。'+hint+'\n'+str(value.parent))
         elif isinstance(value,PermissionError):
             messagebox.showerror('导出位置无法写入','系统拒绝写入所选目录。请重新点击“导出报告”，选择有写入权限的文件夹，例如D盘或其他数据盘。\n\n桌面等受保护目录可能受到权限或安全软件限制，不代表整个C盘不能导出。无需修改日志或关闭系统安全防护。\n\n本次导出未完成；目标目录如已生成部分文件，请勿作为完整报告使用。\n\n详细信息：'+str(value))
         else:

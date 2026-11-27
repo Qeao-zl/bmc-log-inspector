@@ -3,12 +3,14 @@ from pathlib import Path
 import csv, html, io, json, os, re, sys, tarfile, zipfile, gzip
 from lcoc import allowed_member, parse_lcoc
 from hdm import read_hdm, parse_hdm
+from report_xlsx import write_workbook
+from fru_identity import product_fields
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta
 from functools import lru_cache
 
-VERSION = '1.4.13'
+VERSION = '1.4.14'
 TARGETS = {'current_event.txt', 'sensor_info.txt', 'fdm_output', 'maintenance_log',
            'RAID_Controller_Info.txt', 'SMARTAttribute', 'cpu_info', 'mem_info',
            'fan_info.txt', 'psu_info.txt', 'dump_log', 'time_zone.txt', 'SAS_Log',
@@ -108,20 +110,30 @@ def ip_from_net_info(text):
     """BMC management IP from NetConfig/net_info.txt, preferred over any path name."""
     if not text:
         return ''
-    blocks = re.split(r'(?m)^\s*EthGroup ID\s*:', text)[1:]
-    found = []
-    for block in blocks:
-        mtype = re.search(r'(?m)^\s*Net Type\s*:\s*(\S+)', block)
-        mip = re.search(r'(?m)^\s*IP Address\s*:\s*((?:\d{1,3}\.){3}\d{1,3})', block)
-        if mip and _valid_ip(mip[1]):
-            found.append((mtype[1].lower() if mtype else '', mip[1]))
-    for kind, ip in found:
+    # The final address token must not be a partial match of a malformed IP.
+    address = re.compile(r'^\s*IP Address[ \t]*:[ \t]*((?:[0-9]{1,3}\.){3}[0-9]{1,3})(?=[ \t\r]|$)', re.M | re.I)
+    blocks = re.split(r'^\s*EthGroup ID[ \t]*:', text, flags=re.M | re.I)[1:]
+    found = defaultdict(list)
+    for block in blocks or [text]:
+        mtype = re.search(r'^\s*Net Type[ \t]*:[ \t]*([^\r\n]*)', block, re.M | re.I)
+        kind = mtype[1].strip().casefold() if mtype else ''
         if 'dedicated' in kind:
-            return ip
-    if found:
-        return found[0][1]
-    m = re.search(r'(?m)^\s*IP Address\s*:\s*((?:\d{1,3}\.){3}\d{1,3})', text)
-    return m[1] if m and _valid_ip(m[1]) else ''
+            priority = 0
+        elif 'shared' in kind:
+            priority = 1
+        elif any(x in kind for x in ('management', 'bmc')):
+            priority = 2
+        elif not kind:
+            priority = 3
+        else:
+            continue
+        found[priority].extend(ip for ip in address.findall(block)
+                               if _valid_ip(ip) and ip != '0.0.0.0')
+    for priority in sorted(found):
+        ips = list(dict.fromkeys(found[priority]))
+        if ips:
+            return ips[0] if len(ips) == 1 else ''
+    return ''
 
 
 def ip_from_path(path):
@@ -133,19 +145,8 @@ def ip_from_path(path):
     return ''
 
 
-def _first_field(text, label):
-    m = re.search(r'(?m)^\s*' + re.escape(label) + r'\s*:\s*(\S.*?)\s*$', text)
-    return m[1].strip() if m else ''
-
-
 def fru_fields(text):
-    if not text:
-        return {'sn': '', 'model': '', 'vendor': ''}
-    return {
-        'sn': _first_field(text, 'Product Serial Number'),
-        'model': _first_field(text, 'Product Name'),
-        'vendor': _first_field(text, 'Product Manufacturer'),
-    }
+    return product_fields(text or '')
 
 
 def sn_from_members(keys):
@@ -574,33 +575,38 @@ def export(result, directory):
         s = str(v)
         return "'" + s if s.lstrip().startswith(('=', '+', '-', '@')) else s
 
-    with (out / '服务器巡检明细.csv').open('w', encoding='utf-8-sig', newline='') as f:
-        w = csv.writer(f)
-        w.writerow(['BMC地址', '型号', '服务器序列号', '厂商', '采集时间', '时间依据', '结论', 'CPU', '内存', '电源', '风扇', '存储', '检查事项', '来源'])
+    def server_rows():
+        yield ['BMC地址', '型号', '服务器序列号', '厂商', '采集时间', '时间依据', '结论', 'CPU', '内存', '电源', '风扇', '存储', '检查事项', '来源', 'BMC地址来源', '服务器序列号来源']
         for h in result['hosts']:
-            w.writerow(map(safe, [h['ip'], h.get('model', ''), h['sn'], h.get('vendor', ''), h['collected'],
-                                  h.get('time_basis', ''), h['status']]
-                         + [h['components'].get(k, '未提供') for k in ('CPU', '内存', '电源', '风扇', '存储')]
-                         + ['；'.join(x['message'] for x in h['findings']), h['source']]))
-    with (out / '硬盘明细.csv').open('w', encoding='utf-8-sig', newline='') as f:
-        w = csv.writer(f)
-        w.writerow(['BMC地址', '型号', '服务器序列号', '控制器', '槽位', '型号', '容量', '硬盘序列号', '固件', '状态', '阵列', '通电小时', '剩余寿命'])
+            yield [h['ip'], h.get('model', ''), h['sn'], h.get('vendor', ''), h['collected'],
+                   h.get('time_basis', ''), h['status']] + [
+                       h['components'].get(k, '未提供') for k in ('CPU', '内存', '电源', '风扇', '存储')
+                   ] + ['；'.join(x['message'] for x in h['findings']), h['source'], h.get('ip_source',''), h.get('sn_source','')]
+
+    def disk_rows():
+        yield ['BMC地址', '服务器型号', '服务器序列号', '控制器', '槽位', '型号', '容量', '硬盘序列号', '固件', '状态', '阵列', '通电小时', '剩余寿命']
         for h in result['hosts']:
             for d in h['disks']:
-                w.writerow(map(safe, [h['ip'], h.get('model', ''), h['sn'], d.get('controller', '')]
-                             + [d.get(k, '未提供') for k in ('Device Name', 'Model', 'Capacity', 'Serial Number',
-                                                             'Firmware Version', 'Health Status', '阵列',
-                                                             'Power-On Hours', 'Remnant Media Wearout')]))
+                yield [h['ip'], h.get('model', ''), h['sn'], d.get('controller', '')] + [
+                    d.get(k, '') for k in ('Device Name', 'Model', 'Capacity', 'Serial Number',
+                                               'Firmware Version', 'Health Status', '阵列',
+                                               'Power-On Hours', 'Remnant Media Wearout')]
 
-    with (out / '内存明细.csv').open('w', encoding='utf-8-sig', newline='') as f:
-        w=csv.writer(f)
-        w.writerow(['BMC地址','服务器型号','服务器序列号','采集时间','槽位','DIMM名称','位置','厂商','内存型号','容量','类型','标称速率','当前速率','内存序列号','固件版本','Rank','位宽','健康状态','日志来源','行号','解析备注'])
+    def ram_rows():
+        yield ['BMC地址','服务器型号','服务器序列号','采集时间','槽位','DIMM名称','位置','厂商','内存型号','容量','类型','标称速率','当前速率','内存序列号','固件版本','Rank','位宽','健康状态','日志来源','行号','解析备注']
         keys=('slot','dimm name','dimm location','manufacturer','part number','size','memory type','speed','current speed','sn','firmware version','rank','bit width','health','source','line','note')
         for h in result['hosts']:
-            rows=memory_inventory(h.get('texts',{}))
+            rows=memory_inventory(h.get('texts',{}), raw=True)
             if not rows: rows=[{'note':'未取得在位内存清单'}]
             for row in rows:
-                w.writerow(map(safe,[h['ip'],h.get('model',''),h['sn'],h['collected']]+[row.get(k,'未提供') for k in keys]))
+                yield [h['ip'],h.get('model',''),h['sn'],h['collected']]+[row.get(k,'') for k in keys]
+
+    tables = [('服务器巡检明细', server_rows), ('硬盘明细', disk_rows), ('内存明细', ram_rows)]
+    for name, rows in tables:
+        with (out / (name + '.csv')).open('w', encoding='utf-8-sig', newline='') as f:
+            w = csv.writer(f)
+            w.writerows(map(safe,row) for row in rows())
+    write_workbook(out / '硬件巡检明细.xlsx', [(name, rows()) for name, rows in tables])
 
     e = lambda v: html.escape(str(v))
     counts = defaultdict(int)
@@ -704,7 +710,7 @@ def hardware_details(texts, filename):
     return '\n\n'.join(sections) or ('未取得CPU清单。' if filename=='cpu_info' else '未取得内存清单。')
 
 
-def memory_inventory(texts):
+def memory_inventory(texts, *, raw=False):
     rows=[]
     for name,text in texts.items():
         if name.replace('\\','/').rsplit('/',1)[-1]!='mem_info':continue
@@ -718,7 +724,7 @@ def memory_inventory(texts):
             if any(v.upper()=='NO DIMM' for v in values):continue
             row=dict(zip(header,values)) if header and len(header)==len(values) else {'slot':values[0],'note':'字段格式未识别：'+line}
             if inventory_presence(row)=='unknown':
-                if row.get('health','').lower() in ('ok','unknown','n/a',''):row['health']='未判定'
+                if not raw and row.get('health','').lower() in ('ok','unknown','n/a',''):row['health']='未判定'
                 row['note']=(row.get('note','')+'；槽位信息不完整，不能确认在位；不计入在位内存数量').lstrip('；')
             row.update(source=name,line=line_no);row.setdefault('note','')
             rows.append(row)

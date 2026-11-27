@@ -6,7 +6,7 @@
 [![CI](https://github.com/Qeao-zl/bmc-log-inspector/actions/workflows/ci.yml/badge.svg)](https://github.com/Qeao-zl/bmc-log-inspector/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/Qeao-zl/bmc-log-inspector?display_name=tag)](https://github.com/Qeao-zl/bmc-log-inspector/releases/latest)
 
-服务器 BMC 离线日志巡检工具。读取 LogCollect 采集包，识别设备身份，检查 RAID、硬盘 SMART、内存 CE/UCE、电源、风扇和温度，输出可交付的 HTML/CSV 巡检结果。
+服务器 BMC 离线日志巡检工具。读取 LogCollect 采集包，识别设备身份，检查 RAID、硬盘 SMART、内存 CE/UCE、电源、风扇和温度，输出可交付的 HTML、XLSX、CSV 巡检结果。
 
 适用于无法登录操作系统、只能拿到带外日志的故障排查和定期巡检场景。
 
@@ -21,20 +21,20 @@
 
 ## 下载
 
-**当前版本：v1.4.13（Windows 10/11 64 位）**
+**当前版本：v1.4.14（Windows 10/11 64 位）**
 
-- [下载 ServerLogInspector_v1.4.13.zip](https://github.com/Qeao-zl/bmc-log-inspector/releases/download/v1.4.13/ServerLogInspector_v1.4.13.zip)
-- [下载 SHA256SUMS.txt](https://github.com/Qeao-zl/bmc-log-inspector/releases/download/v1.4.13/SHA256SUMS.txt) · [查看本版本发布说明](https://github.com/Qeao-zl/bmc-log-inspector/releases/tag/v1.4.13)
+- [下载 ServerLogInspector_v1.4.14.zip](https://github.com/Qeao-zl/bmc-log-inspector/releases/download/v1.4.14/ServerLogInspector_v1.4.14.zip)
+- [下载 SHA256SUMS.txt](https://github.com/Qeao-zl/bmc-log-inspector/releases/download/v1.4.14/SHA256SUMS.txt) · [查看本版本发布说明](https://github.com/Qeao-zl/bmc-log-inspector/releases/tag/v1.4.14)
 
 在下载目录打开 PowerShell，校验 ZIP：
 
 ```powershell
-Get-FileHash -LiteralPath './ServerLogInspector_v1.4.13.zip' -Algorithm SHA256
+Get-FileHash -LiteralPath './ServerLogInspector_v1.4.14.zip' -Algorithm SHA256
 ```
 
 将输出的哈希与同版本 `SHA256SUMS.txt` 核对。完整解压后运行 `ServerLogInspector.exe`，不要混用不同版本的 EXE 和 `_internal`。
 
-本版左侧序列号加粗，BMC 地址保持常规字重，字号一致。设备资料可查看部件详情，内存总容量按 MiB/GiB/TiB 显示。完整变更见 [CHANGELOG.md](CHANGELOG.md)。
+v1.4.14 修复把电源型号、序列号误读为整机身份的问题，并新增保留完整编号的 XLSX 导出。完整变更见 [CHANGELOG.md](CHANGELOG.md)。
 
 ## 界面预览
 
@@ -73,7 +73,7 @@ Get-FileHash -LiteralPath './ServerLogInspector_v1.4.13.zip' -Algorithm SHA256
 - **硬盘健康**：RAID 物理盘状态、介质错误计数、SMART 重映射/不可纠正/待定扇区/CRC、累计通电时间。
 - **内存错误**：可纠正错误（CE）超阈值、不可纠正错误（UCE）、BMC 内存故障预测。
 - **事件分类**：维护日志按规则归类，区分近期事件与历史记录，明确恢复记录不计为故障。
-- **报告导出**：HTML 巡检报告、服务器明细 CSV、硬盘明细 CSV、结构化 JSON，每条结论附文件名和行号。
+- **报告导出**：HTML 巡检报告、XLSX 工作簿（整机、硬盘、内存）、CSV 明细、结构化 JSON，每条结论附文件名和行号。
 - **导入进度**：查找文件时显示动态进度，解析时显示已完成数量、百分比、耗时与最近完成的采集包；停止后保留实际进度。
 - **批量处理**：目录递归扫描，按序列号保留最新采集，进度可见、可随时停止。
 - **完全离线**：不连接 BMC、不上传日志、不执行日志中的命令；单个日志文件 64 MB、单个采集包解压总量 2 GB 上限。
@@ -109,12 +109,14 @@ python -m unittest -v
 
 | 文件 | 内容 |
 |---|---|
+| `硬件巡检明细.xlsx` | 整机、硬盘和内存三张表；序列号、型号和 BMC 地址按文本写入 |
+| `内存明细.csv` | 保留已有 CSV 工作流，含 DIMM 槽位、身份和来源 |
 | `服务器巡检明细.csv` | 每台设备的型号、序列号、采集时间、结论、部件概要和检查事项 |
 | `硬盘明细.csv` | 控制器、槽位、型号、容量、硬盘序列号、固件、状态、阵列、通电时间 |
 | `硬件巡检报告.html` | 结论汇总、设备清单、逐台检查依据、历史记录，可直接打印为 PDF |
 | `分析结果.json` | 完整结构化结果，便于二次处理 |
 
-CSV 使用 UTF-8 BOM，Excel 可直接打开。导出始终包含全部已解析设备，不受界面筛选影响。
+Excel/WPS 请打开 `硬件巡检明细.xlsx`。`00098541` 保留前导零，长编号不会显示为科学计数法。CSV 为 UTF-8 BOM，仍兼容程序读取；用 Excel 读取 CSV 时必须把编号列设为文本。导出始终包含全部已解析设备，不受界面筛选影响。
 
 ## 身份识别
 
@@ -123,16 +125,14 @@ CSV 使用 UTF-8 BOM，Excel 可直接打开。导出始终包含全部已解析
 ### BMC 地址
 
 1. `dump_info/AppDump/NetConfig/net_info.txt` 中的 `IP Address`；
-2. 存在多个网口时优先 `Net Type: Dedicated`，忽略 `Backup IP` 和 PCIE 网口地址；
+2. 优先使用专用管理口，其次共享管理口；不将备用 IP、PCIe 地址或 `0.0.0.0` 当成管理地址；
 3. 包内无网口配置时，回退到采集包所在目录名（仅接受完整的 IPv4 目录名）。
 
 界面和导出结果会标注地址来源，便于与资产台账核对。
 
 ### 序列号与型号
 
-1. `dump_info/AppDump/FruData/fruinfo.txt` 的 `Product Serial Number`、`Product Name`、`Product Manufacturer`；
-2. 回退到包内 `dump_info_<SN>.tar.gz` 文件名；
-3. 再回退到采集包文件名中的 `Datacollect_<SN>_<时间戳>`。
+整机身份从系统 FRU 的 `Product Serial Number`、`Product Name` 和 `Product Manufacturer` 读取。不会用电源等配件 FRU 补填整机型号。整机型号未提供时留空；序列号才可回退到包内 `dump_info_<SN>.tar.gz` 或采集包文件名，来源单独标注。
 
 ### 采集时间
 
@@ -240,7 +240,8 @@ python -m PyInstaller --noconfirm --clean --onefile --windowed --name ServerLogI
 
 ## 验证
 
-- 19 项单元测试覆盖身份识别、时间换算、告警分类、RAID0、路径穿越、导出转义、重复采集去重。
+- **v1.4.14**：同批 13 台采集包回归，修正 3 台整机身份；逐槽核对 240 个有效 DIMM 序列号。Windows 打包脚本用合成采集包检查最终 EXE 的 XLSX 导出。
+- 单元测试覆盖身份识别、时间换算、告警分类、RAID0、路径穿越、导出转义、重复采集去重。
 - v1.1.0 曾在 76 台真实 LogCollect 采集包上回归：76/76 台 BMC 地址取自 BMC 网口配置，序列号取自 FRU，与采集目录记录一致，解析失败 0。
 - 采集包改名并移出 IP 目录后，仍能正确识别 BMC 地址、序列号和型号。
 - v1.3.1 在5台真实采集包上验证逐台切换、默认选择告警主机、告警与详情一致性、窗口缩放和空结果清理。
@@ -256,6 +257,8 @@ python -m PyInstaller --noconfirm --clean --onefile --windowed --name ServerLogI
 ├── app.py                  # Tk 界面与命令行入口
 ├── view.py                 # 界面布局和样式
 ├── core.py                 # 采集包解析、检查、导出
+├── fru_identity.py        # 整机 FRU 字段边界
+├── report_xlsx.py         # XLSX 文本单元格导出
 ├── test_core.py            # 单元测试
 ├── smoke_ui.py             # 界面冒烟脚本
 ├── alarm_rules.json        # 告警规则
@@ -272,7 +275,7 @@ python -m PyInstaller --noconfirm --clean --onefile --windowed --name ServerLogI
 
 - 工具仅在本机读取文件，不联网、不上传、不修改服务器。
 - 日志中的命令不会被解析执行；压缩包不会被整体解压到磁盘。
-- 导出的 CSV/JSON 包含 BMC 地址、服务器序列号和硬盘序列号，请按内部数据要求保管，不要连同真实采集包提交到公开仓库。
+- 导出的 XLSX/CSV/JSON 包含 BMC 地址、服务器序列号和硬盘序列号，请按内部数据要求保管，不要连同真实采集包提交到公开仓库。
 
 ## 常见问题
 
@@ -285,6 +288,11 @@ python -m PyInstaller --noconfirm --clean --onefile --windowed --name ServerLogI
 - 单次运行：点击“更多信息”→“仍要运行”。
 
 对外分发建议使用 Authenticode 代码签名，具体方案和命令见 [docs/CODE_SIGNING.md](docs/CODE_SIGNING.md)。
+
+## 版本记录
+
+- **v1.4.14（当前）**：修正整机型号与序列号来源；新增 XLSX，避免 Excel/WPS 自动转成数字；报告标注 BMC 地址来源。
+- **v1.4.13 及更早版本**：完整历史见 [CHANGELOG.md](CHANGELOG.md)。
 
 ## 贡献
 

@@ -9,6 +9,7 @@ import tempfile
 import json
 import os
 import re
+from smoke_export import verify_export
 
 
 # System DPI awareness keeps the existing Tk 8.6 widgets and custom drawing at
@@ -30,7 +31,7 @@ DPI_MANIFEST = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 def main():
     root = Path(__file__).resolve().parent
     version = re.search(r"^VERSION = '([^']+)'", (root / 'core.py').read_text(encoding='utf8'), re.M)[1]
-    sources = ('build_portable.py', 'app.py', 'core.py', 'lcoc.py', 'hdm.py', 'view.py', 'inventory_view.py', 'smoke_ui.py', 'alarm_rules.json')
+    sources = ('build_portable.py', 'app.py', 'core.py', 'lcoc.py', 'hdm.py', 'view.py', 'inventory_view.py', 'smoke_ui.py', 'smoke_export.py', 'fru_identity.py', 'report_xlsx.py', 'alarm_rules.json')
     hashes = lambda: {name: hashlib.sha256((root / name).read_bytes()).hexdigest() for name in sources}
     before = hashes()
     with tempfile.TemporaryDirectory(prefix='inspector-build-') as work:
@@ -87,6 +88,8 @@ def main():
         result = json.loads(report.read_text(encoding='utf8'))
         if result != {'version': version, 'gui': 'passed', 'selection': 'passed', 'layout': 'passed', 'alerts': 'passed'}:
             raise RuntimeError('Packaged UI validation failed: '+str(result))
+        verify_export([str(executable)], Path(work))
+        result['xlsx_export'] = 'passed'
         (root / 'dist' / f'ui-smoke-{version}.json').write_text(json.dumps(result, indent=2), encoding='utf8')
     digest = hashlib.sha256(archive.read_bytes()).hexdigest()
     (root / 'dist' / 'SHA256SUMS.txt').write_text(f'{digest}  {archive.name}\n', encoding='ascii')
@@ -95,4 +98,3 @@ def main():
 
 if __name__ == '__main__':
     main()
-
