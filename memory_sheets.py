@@ -17,7 +17,7 @@ def serial_sheets(groups):
     for idx, (sn, model, ip, dimms) in enumerate(groups):
         title = sn or '未识别'
         matrix[0].append(Cell(title, style=3))
-        detail[0].extend([Cell(title, style=3), Cell('', style=3), Cell('', style=3)])
+        detail[0].extend(['', '', Cell(title, style=3)])
         detail[1].extend(Cell(label, style=3) for label in ENTRY_HEADERS)
         a,b,c = (_column(idx*3+offset) for offset in (1,2,3))
         for j in range(height):

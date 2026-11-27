@@ -41,6 +41,8 @@ def verify_export(command, work):
         styles = ET.fromstring(z.read('xl/styles.xml'))
         text_styles = styles.find('m:cellXfs', NS)
         worksheet = ET.fromstring(z.read('xl/worksheets/sheet5.xml'))
+        if worksheet.find('m:mergeCells', NS) is not None or cells(5, ['C1']) != ['0000012345']:
+            raise RuntimeError('Server serial must occupy only the third column')
         for n, raw in enumerate(SERIALS, 3):
             a = worksheet.find(f".//m:c[@r='A{n}']", NS)
             b = worksheet.find(f".//m:c[@r='B{n}']", NS)

@@ -21,20 +21,20 @@
 
 ## 下载
 
-**当前版本：v1.4.15（Windows 10/11 64 位）**
+**当前版本：v1.4.16（Windows 10/11 64 位）**
 
-- [下载 ServerLogInspector_v1.4.15.zip](https://github.com/Qeao-zl/bmc-log-inspector/releases/download/v1.4.15/ServerLogInspector_v1.4.15.zip)
-- [下载 SHA256SUMS.txt](https://github.com/Qeao-zl/bmc-log-inspector/releases/download/v1.4.15/SHA256SUMS.txt) · [查看本版本发布说明](https://github.com/Qeao-zl/bmc-log-inspector/releases/tag/v1.4.15)
+- [下载 ServerLogInspector_v1.4.16.zip](https://github.com/Qeao-zl/bmc-log-inspector/releases/download/v1.4.16/ServerLogInspector_v1.4.16.zip)
+- [下载 SHA256SUMS.txt](https://github.com/Qeao-zl/bmc-log-inspector/releases/download/v1.4.16/SHA256SUMS.txt) · [查看本版本发布说明](https://github.com/Qeao-zl/bmc-log-inspector/releases/tag/v1.4.16)
 
 在下载目录打开 PowerShell，校验 ZIP：
 
 ```powershell
-Get-FileHash -LiteralPath './ServerLogInspector_v1.4.15.zip' -Algorithm SHA256
+Get-FileHash -LiteralPath './ServerLogInspector_v1.4.16.zip' -Algorithm SHA256
 ```
 
 将输出的哈希与同版本 `SHA256SUMS.txt` 核对。完整解压后运行 `ServerLogInspector.exe`，不要混用不同版本的 EXE 和 `_internal`。
 
-v1.4.15 新增横排内存序列号补录和服务器内存对应表。原有 XLSX、HTML、CSV 和 JSON 导出保留。完整变更见 [CHANGELOG.md](CHANGELOG.md)。
+v1.4.16 调整 XLSX 内存补录表头：服务器序列号仅写入每组三列的第三列，不合并。原有 XLSX、HTML、CSV 和 JSON 导出保留。完整变更见 [CHANGELOG.md](CHANGELOG.md)。
 
 ## 界面预览
 
@@ -118,7 +118,7 @@ python -m unittest -v
 
 Excel/WPS 请打开 `硬件巡检明细.xlsx`。`00098541` 保留前导零，长编号不会显示为科学计数法。CSV 为 UTF-8 BOM，仍兼容程序读取；用 Excel 读取 CSV 时必须把编号列设为文本。
 
-「服务器内存对应表」每列一台服务器，顶行为整机序列号，下方是各条内存序列号。「内存序列号补录」按服务器横排，每台一组三列（A:C、D:F、G:I……），组顶为整机序列号。只填各组的第一列，第二列是日志原值，第三列自动拼接并同步到对应表。完整序列号不需要补录，留空前缀即可；不改原始内存明细。导出始终包含全部已解析设备，不受界面筛选影响。
+「服务器内存对应表」每列一台服务器，顶行为整机序列号，下方是各条内存序列号。「内存序列号补录」按服务器横排，每台一组三列（A:C、D:F、G:I……），整机序列号只放在各组第三列的第 1 行（C1、F1、I1……），不合并单元格。只填各组的第一列，第二列是日志原值，第三列自动拼接并同步到对应表。完整序列号不需要补录，留空前缀即可；不改原始内存明细。若要删除前两列，先复制第三列的结果并在原处「选择性粘贴 → 值」，再删除前两列；也可以直接把「服务器内存对应表」复制为值，得到每台服务器一列的清单。导出始终包含全部已解析设备，不受界面筛选影响。
 
 ## 身份识别
 
@@ -242,6 +242,7 @@ python -m PyInstaller --noconfirm --clean --onefile --windowed --name ServerLogI
 
 ## 验证
 
+- **v1.4.16**：检查各组第三列的独立表头（含 Z 列之后）、无合并单元格，以及原有补录公式和序列号原值。
 - **v1.4.15**：检查横排各组独立引用、Z 列后的公式、前缀前导零，以及空前缀时保持日志原值；Windows 打包检查最终 EXE 的导出结果。
 - **v1.4.14**：同批 13 台采集包回归，修正 3 台整机身份；逐槽核对 240 个有效 DIMM 序列号。Windows 打包脚本用合成采集包检查最终 EXE 的 XLSX 导出。
 - 单元测试覆盖身份识别、时间换算、告警分类、RAID0、路径穿越、导出转义、重复采集去重。
@@ -294,7 +295,8 @@ python -m PyInstaller --noconfirm --clean --onefile --windowed --name ServerLogI
 
 ## 版本记录
 
-- **v1.4.15（当前）**：新增横排补录与服务器内存对应表；每台服务器一组三列，补录结果自动同步。
+- **v1.4.16（当前）**：内存补录表的整机序列号只放各组第三列顶部（C1、F1、I1……），不再合并；补录公式与对应表保留。
+- **v1.4.15**：新增横排补录与服务器内存对应表；每台服务器一组三列，补录结果自动同步。
 - **v1.4.14 及更早版本**：完整历史见 [CHANGELOG.md](CHANGELOG.md)。
 
 ## 贡献

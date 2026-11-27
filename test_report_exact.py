@@ -82,10 +82,13 @@ class HorizontalPrefixTests(unittest.TestCase):
                 entry = ET.fromstring(z.read('xl/worksheets/sheet2.xml'))
                 cross = ET.fromstring(z.read('xl/worksheets/sheet1.xml'))
                 lookup = lambda xml, ref, suffix: xml.find(f".//m:c[@r='{ref}']/{suffix}",ns).text
-                self.assertEqual(lookup(entry,'D1','m:is/m:t'),'SERVER-02')
+                for index, col in [(1, 'C'), (2, 'F'), (3, 'I'), (11, 'AG')]:
+                    self.assertEqual(lookup(entry, f'{col}1', 'm:is/m:t'), f'SERVER-{index:02}')
+                for col in ['A', 'B', 'D', 'E', 'AE', 'AF']:
+                    self.assertIsNone(lookup(entry, f'{col}1', 'm:is/m:t'))
+                self.assertIsNone(entry.find('m:mergeCells', ns))
                 self.assertEqual(lookup(entry,'E3','m:is/m:t'),'00098502')
                 self.assertEqual(lookup(entry,'F3','m:f'),'IF(E3="","",D3&E3)')
                 self.assertEqual(lookup(entry,'AG3','m:f'),'IF(AF3="","",AE3&AF3)')
                 self.assertIn("'内存序列号补录'!F3", lookup(cross,'B2','m:f'))
                 self.assertIn("'内存序列号补录'!AG3", lookup(cross,'K2','m:f'))
-                self.assertIsNotNone(entry.find(".//m:mergeCell[@ref='AE1:AG1']",ns))

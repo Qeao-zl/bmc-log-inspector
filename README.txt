@@ -1,4 +1,4 @@
-服务器日志巡检工具 v1.4.15
+服务器日志巡检工具 v1.4.16
 
 一、直接运行
 适用于Windows 10/11 64位。将ZIP完整解压到本地文件夹，双击ServerLogInspector.exe。
@@ -9,7 +9,8 @@
 2. 左侧底部显示处理进度、完成数量、百分比和耗时。大包处理需要时间。
 3. 左侧选择服务器，查看告警、设备资料、硬盘和日志原文。故障红色、警告黄色、数据缺项灰色。
 4. 点击“导出报告”，选择可写入的目录。导出包括 XLSX、HTML、CSV 和 JSON。Excel/WPS 请打开硬件巡检明细.xlsx，编号保持原值。
-   “内存序列号补录”一台服务器占三列（A:C、D:F、G:I……）；填各组第一列，第三列自动拼接。
+   “内存序列号补录”一台服务器占三列（A:C、D:F、G:I……）；整机序列号只放各组第三列顶部。填各组第一列，第三列自动拼接。
+   若要删除前两列，先将第三列结果复制并原位选择性粘贴为值，再删除。
 
 三、当前已知情况
 用户反馈导出到C盘桌面时出现“WinError 5 拒绝访问”，改选其他盘后可正常导出。
@@ -24,10 +25,10 @@
 巡检结论反映采集包时点，导出含设备地址和序列号，请妥善保存。
 
 项目与更新：https://github.com/Qeao-zl/bmc-log-inspector
-本版本发布页：https://github.com/Qeao-zl/bmc-log-inspector/releases/tag/v1.4.15
-Windows ZIP：https://github.com/Qeao-zl/bmc-log-inspector/releases/download/v1.4.15/ServerLogInspector_v1.4.15.zip
-SHA256 校验：https://github.com/Qeao-zl/bmc-log-inspector/releases/download/v1.4.15/SHA256SUMS.txt
-在下载目录打开 PowerShell，运行 Get-FileHash -LiteralPath './ServerLogInspector_v1.4.15.zip' -Algorithm SHA256，与校验文件核对。
+本版本发布页：https://github.com/Qeao-zl/bmc-log-inspector/releases/tag/v1.4.16
+Windows ZIP：https://github.com/Qeao-zl/bmc-log-inspector/releases/download/v1.4.16/ServerLogInspector_v1.4.16.zip
+SHA256 校验：https://github.com/Qeao-zl/bmc-log-inspector/releases/download/v1.4.16/SHA256SUMS.txt
+在下载目录打开 PowerShell，运行 Get-FileHash -LiteralPath './ServerLogInspector_v1.4.16.zip' -Algorithm SHA256，与校验文件核对。
 详细说明见同目录README.md。
 
 CPU与内存：右侧新增CPU、内存标签，逐项查看配置和日志来源。左侧显示服务器序列号；相同BMC地址、不同序列号的设备分别展示，可按序列号搜索。空DIMM槽位单独列出，缺失字段不推断为健康。

@@ -88,11 +88,9 @@ def write_workbook(path, sheets):
                     widths.update({9:30, 14:36})
                 prefix = name == '内存序列号补录'
                 cross = name == '服务器内存对应表'
-                merges = []
                 if prefix:
                     count = len(rows[0]) if rows else 1
                     widths = {k: (20, 29, 36)[(k-1)%3] for k in range(1,count+1)}
-                    merges = [f'{_column(k)}1:{_column(k+2)}1' for k in range(1,count-1,3)]
                 if cross:
                     widths = {k:31 for k in range(1,22)}
                 columns = ''.join(f'<col min="{k}" max="{k}" width="{widths.get(k, 21)}" customWidth="1"/>'
@@ -105,6 +103,4 @@ def write_workbook(path, sheets):
                         _cell(f'{_column(k)}{j}', v)
                         for k,v in enumerate(row, 1)) + '</row>')
                 emit('</sheetData>')
-                if merges:
-                    emit(f'<mergeCells count="{len(merges)}">' + ''.join(f'<mergeCell ref="{m}"/>' for m in merges) + '</mergeCells>')
                 emit('</worksheet>')
