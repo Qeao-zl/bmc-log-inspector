@@ -1,4 +1,4 @@
-服务器日志巡检工具 v1.4.17
+服务器日志巡检工具 v1.4.18
 
 一、直接运行
 适用于Windows 10/11 64位。将ZIP完整解压到本地文件夹，双击ServerLogInspector.exe。
@@ -26,10 +26,10 @@
 导出含设备地址和序列号，请妥善保存。
 
 项目与更新：https://github.com/Qeao-zl/bmc-log-inspector
-本版本发布页：https://github.com/Qeao-zl/bmc-log-inspector/releases/tag/v1.4.17
-Windows ZIP：https://github.com/Qeao-zl/bmc-log-inspector/releases/download/v1.4.17/ServerLogInspector_v1.4.17.zip
-SHA256 校验：https://github.com/Qeao-zl/bmc-log-inspector/releases/download/v1.4.17/SHA256SUMS.txt
-在下载目录打开 PowerShell，运行 Get-FileHash -LiteralPath './ServerLogInspector_v1.4.17.zip' -Algorithm SHA256，与校验文件核对。
+本版本发布页：https://github.com/Qeao-zl/bmc-log-inspector/releases/tag/v1.4.18
+Windows ZIP：https://github.com/Qeao-zl/bmc-log-inspector/releases/download/v1.4.18/ServerLogInspector_v1.4.18.zip
+SHA256 校验：https://github.com/Qeao-zl/bmc-log-inspector/releases/download/v1.4.18/SHA256SUMS.txt
+在下载目录打开 PowerShell，运行 Get-FileHash -LiteralPath './ServerLogInspector_v1.4.18.zip' -Algorithm SHA256，与校验文件核对。
 详细说明见同目录README.md。
 
 CPU与内存：右侧新增CPU、内存标签，逐项查看配置和日志来源。左侧显示服务器序列号；相同BMC地址、不同序列号的设备分别展示，可按序列号搜索。空DIMM槽位单独列出，缺失字段不推断为健康。
@@ -52,7 +52,7 @@ v1.4.7：补充XFUSION x86 LogCollect格式兼容。支持Fan1 Front/Rear双转�
 
 
 v1.4.8 多厂商日志支持
-新增HDM .7z封装的SDS、独立.sds解析：读取BaseBoard FRU、CPU/内存清单、传感器、LSI物理盘槽位及按盘序列号关联逻辑卷。同包二进制事件尚未解码；结论只适用于已解析的记录。7z展开上限256MB，SDS内部展开上限512MB，硬件成员上限16MB，不加载密钥与账户配置。
+新增HDM .7z封装的SDS、独立.sds解析：读取BaseBoard FRU、CPU/内存清单、传感器、LSI物理盘槽位及按盘序列号关联逻辑卷。已识别的 .sbe SEL 文本仅列于历史记录，不作为当前告警；其余内部事件不解码。7z展开上限256MB，SDS内部展开上限512MB，硬件成员上限16MB，不加载密钥与账户配置。
 Lenovo .tzz、HPE .ahs现会出现在目录导入结果中，并在读取失败详情明确标注尚不支持解码；不静默忽略、不判断健康。其他HDM固件结构可能不兼容。
 现有XFUSION/Huawei/KunLun的dump_info TAR格式继续使用原解析；只做格式验证，不生成客户批次分析报告。
 源码运行需安装requirements-dev.txt；便携包已包含7z依赖，无需额外安装。

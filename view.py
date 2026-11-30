@@ -19,6 +19,7 @@ ACCENT = '#175BDD'
 SELECTION = '#DCEAFF'
 NEUTRAL = ('#EEF1F5', INK)
 SEVERITY = {
+    '快照未见异常': NEUTRAL,
     '故障': ('#FFF1F0', '#972524'),
     '警告': ('#FFF5E2', '#74490C'),
 }
@@ -373,7 +374,7 @@ class DeviceList(tk.Frame):
                 serial=sn if sn and sn not in ('未识别','未提供') else '序列号未识别'
                 addr='BMC '+(ip if ip and ip not in ('未识别','未提供') else '未识别')
                 usable=w-base-12
-                normal=status=='未见当前异常'
+                normal=status in ('未见当前异常','快照未见异常')
                 badge_left=w-13-state.measure(filter_label(status))-15
                 addr_width=max(30,badge_left-base-7 if normal else usable)
                 # A one-point fallback, when useful, applies to both lines.
@@ -423,7 +424,7 @@ class DeviceList(tk.Frame):
             badge_right=w-13
             badge_left=badge_right-state.measure(status_label)-15
             summary_y=text_y+badge_height/2+1
-            if status=='未见当前异常':
+            if status in ('未见当前异常','快照未见异常'):
                 first_address=c.find_withtag(f'{iid}:bmc')[0]
                 _,line_top,_,line_bottom=c.bbox(first_address)
                 status_y=(line_top+line_bottom)/2
@@ -433,7 +434,7 @@ class DeviceList(tk.Frame):
             rounded(c,badge_left,status_y-badge_height/2,badge_right,status_y+badge_height/2,9,fill=bg,outline='')
             c.create_text((badge_left+badge_right)/2,status_y,text=status_label,font=state_font,
                           fill=fg,tags=(f'{iid}:status',))
-            if status!='未见当前异常' and problem:
+            if status not in ('未见当前异常','快照未见异常') and problem:
                 summary=problem.split('；',1)[0]
                 caption_font=(UI_FONT,9)
                 c.create_text(base,summary_y,anchor='w',
@@ -573,9 +574,9 @@ def build(app,version):
     metrics.pack(fill='x',pady=(3,17))
     app.metric_buttons={}
     app.filter=tk.StringVar(value='全部')
-    for col,status in enumerate(('全部','故障','警告','未见当前异常')):
+    for col,status in enumerate(('全部','故障','警告','未见当前异常','快照未见异常')):
         style='Selected.Filter.TButton' if col==0 else 'Filter.TButton'
-        button=SoftButton(metrics,text=filter_label(status)+' 0',style=style,height=32,width=60,
+        button=SoftButton(metrics,text=filter_label(status)+' 0',style=style,height=32,width=51,
                           background=SIDEBAR,command=lambda value=status:app.set_filter(value))
         metrics.columnconfigure(col,weight=1)
         button.grid(row=0,column=col,sticky='ew',padx=(0,3))
@@ -680,7 +681,7 @@ def build(app,version):
 
 
 def filter_label(status):
-    return {'未见当前异常':'未见异常'}.get(status, status)
+    return {'未见当前异常':'未见异常','快照未见异常':'仅快照'}.get(status, status)
 
 
 def build_inventory(app):

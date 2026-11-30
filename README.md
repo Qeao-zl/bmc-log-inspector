@@ -10,7 +10,7 @@
 
 适用于无法登录操作系统、只能拿到带外日志的故障排查和定期巡检场景。
 
-> Offline BMC / LogCollect inspection for PowerLeader PR210K/PR210KI servers. No network access, no archive extraction to disk, line-level evidence for every finding.
+> Offline BMC / LogCollect inspection for PowerLeader PR210K/PR210KI servers. No network access, no raw log-file extraction to disk, line-level evidence for every finding.
 
 ## 当前使用情况
 
@@ -21,18 +21,20 @@
 
 ## 下载
 
-**当前版本：v1.4.17（Windows 10/11 64 位）**
+**当前版本：v1.4.18（Windows 10/11 64 位）**
 
-- [下载 ServerLogInspector_v1.4.17.zip](https://github.com/Qeao-zl/bmc-log-inspector/releases/download/v1.4.17/ServerLogInspector_v1.4.17.zip)
-- [下载 SHA256SUMS.txt](https://github.com/Qeao-zl/bmc-log-inspector/releases/download/v1.4.17/SHA256SUMS.txt) · [查看本版本发布说明](https://github.com/Qeao-zl/bmc-log-inspector/releases/tag/v1.4.17)
+- [下载 ServerLogInspector_v1.4.18.zip](https://github.com/Qeao-zl/bmc-log-inspector/releases/download/v1.4.18/ServerLogInspector_v1.4.18.zip)
+- [下载 SHA256SUMS.txt](https://github.com/Qeao-zl/bmc-log-inspector/releases/download/v1.4.18/SHA256SUMS.txt) · [查看本版本发布说明](https://github.com/Qeao-zl/bmc-log-inspector/releases/tag/v1.4.18)
 
 在下载目录打开 PowerShell，校验 ZIP：
 
 ```powershell
-Get-FileHash -LiteralPath './ServerLogInspector_v1.4.17.zip' -Algorithm SHA256
+Get-FileHash -LiteralPath './ServerLogInspector_v1.4.18.zip' -Algorithm SHA256
 ```
 
 将输出的哈希与同版本 `SHA256SUMS.txt` 核对。完整解压后运行 `ServerLogInspector.exe`，不要混用不同版本的 EXE 和 `_internal`。
+
+v1.4.18 增加 H3C HDM SDS 的 NVMe 快照，区分不同 CPU 的同名内存槽，历史页及报告可查看已识别的 SDS SEL 原文，未识别的内部记录不会当成当前告警；支持多台 LogCollect 采集 ZIP 合包导入。
 
 v1.4.17 修复更换内存后旧告警仍出现在概览的问题。可确认换件前的同槽位内存错误移至历史；换件后新错误照常提示。巡检概览和报告只列出有 BMC 日志依据的异常，不再报数据缺项或只占位的硬盘条目。完整变更见 [CHANGELOG.md](CHANGELOG.md)。
 
@@ -84,7 +86,7 @@ v1.4.17 修复更换内存后旧告警仍出现在概览的问题。可确认换
 
 1. 按[下载](#下载)获取并校验 Windows ZIP（或按[构建](#构建)自行打包）。
 2. 解压后运行 `ServerLogInspector\ServerLogInspector.exe`，无需安装 Python，无需管理员权限。
-3. 选择包含 `LogCollect_*` 文件夹的目录，或直接多选采集包。
+3. 选择包含 `LogCollect_*` 文件夹的目录，或直接多选采集包。含有多台 `Datacollect_*.zip` 的外层 ZIP 可直接导入；各服务器独立解析，不拿附带的旧报表当原始日志。
 4. 左侧列表固定可见，默认先显示故障或警告设备。可点击列表、使用右侧服务器下拉框或上一台／下一台切换；支持搜索IP、序列号和型号。
 5. 顶部数量是全批次统计，点击可筛选；右侧结论仅对应当前服务器，具体问题优先显示。
 6. 点击“导出巡检报告”，选择输出目录。
@@ -295,7 +297,7 @@ python -m PyInstaller --noconfirm --clean --onefile --windowed --name ServerLogI
 
 ## 版本记录
 
-- **v1.4.17（当前）**：换件前的内存告警与当前异常分开，未采集的信息不作为告警。
+- **v1.4.17**：换件前的内存告警与当前异常分开，未采集的信息不作为告警。
 - **v1.4.16**：内存补录表的整机序列号只放各组第三列顶部（C1、F1、I1……），不再合并；补录公式与对应表保留。
 - **v1.4.15**：新增横排补录与服务器内存对应表；每台服务器一组三列，补录结果自动同步。
 - **v1.4.14 及更早版本**：完整历史见 [CHANGELOG.md](CHANGELOG.md)。
@@ -330,7 +332,9 @@ v1.4.7：补充XFUSION x86 LogCollect格式兼容。支持Fan1 Front/Rear双转�
 
 
 v1.4.8 多厂商日志支持
-新增HDM .7z封装的SDS、独立.sds解析：读取BaseBoard FRU、CPU/内存清单、传感器、LSI物理盘槽位及按盘序列号关联逻辑卷。同包二进制事件尚未解码；结论只适用于已解析的记录。7z展开上限256MB，SDS内部展开上限512MB，硬件成员上限16MB，不加载密钥与账户配置。
+新增HDM .7z封装的SDS、独立.sds解析：读取BaseBoard FRU、CPU/内存清单、传感器、LSI物理盘槽位及按盘序列号关联逻辑卷。已识别的 .sbe SEL 文本仅列于历史记录，不作为当前告警；其余内部事件不解码。7z展开上限256MB，SDS内部展开上限512MB，硬件成员上限16MB，不加载密钥与账户配置。
 Lenovo .tzz、HPE .ahs现会出现在目录导入结果中，并在读取失败详情明确标注尚不支持解码；不静默忽略、不判断健康。其他HDM固件结构可能不兼容。
 现有XFUSION/Huawei/KunLun的dump_info TAR格式继续使用原解析；只做格式验证，不生成客户批次分析报告。
 源码运行需安装requirements-dev.txt；便携包已包含7z依赖，无需额外安装。
+
+H3C HDM SDS：已解析的硬件快照可用于核对 NVMe 和内存资产。历史页及报告只列本格式可识别的 .sbe SEL 原文和偏移；不推断记录时间、告警级别或其他内部记录。当前结论仅依据已识别的硬件快照。

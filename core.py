@@ -1,6 +1,6 @@
-"""Offline LogCollect parser. No network access and no archive extraction to disk."""
+"""Offline LogCollect parser; raw log members are read as data, never extracted as files."""
 from pathlib import Path
-import csv, html, io, json, os, re, sys, tarfile, zipfile, gzip
+import csv, html, io, json, os, re, sys, tarfile, zipfile, gzip, shutil, tempfile
 from lcoc import allowed_member, parse_lcoc
 from hdm import read_hdm, parse_hdm
 from report_xlsx import write_workbook
@@ -11,7 +11,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta, timezone
 from functools import lru_cache
 
-VERSION = '1.4.17'
+VERSION = '1.4.18'
 TARGETS = {'current_event.txt', 'sensor_info.txt', 'fdm_output', 'maintenance_log',
            'RAID_Controller_Info.txt', 'SMARTAttribute', 'cpu_info', 'mem_info',
            'fan_info.txt', 'psu_info.txt', 'dump_log', 'time_zone.txt', 'SAS_Log',
@@ -581,10 +581,64 @@ def classify(h):
         if item['component'] == '活动告警':
             item['message'] = '活动告警：' + item.get('evidence', '').strip()
     levels = {x['severity'] for x in h['findings']}
-    h['status'] = next((s for s in ('故障', '警告') if s in levels), '未见当前异常')
+    h['status'] = next((s for s in ('故障', '警告') if s in levels),
+                       '快照未见异常' if h.get('review_scope') else '未见当前异常')
     priority = {'故障': 0, '警告': 1}
     h['findings'].sort(key=lambda x: priority[x['severity']])
-    h['problem_summary'] = '；'.join(dict.fromkeys(x['message'] for x in h['findings'])) or '未见当前异常'
+    h['problem_summary'] = '；'.join(dict.fromkeys(x['message'] for x in h['findings'])) or h['status']
+    if h.get('review_scope'):
+        h['problem_summary'] += '；' + h['review_scope']
+
+
+def _batch_members(archive):
+    """Only recognize the demonstrated LogCollect wrapper, never merge it as one host."""
+    members = []
+    for member in archive.infolist():
+        if member.is_dir():
+            continue
+        name = member.filename.replace(chr(92), '/')
+        base = name.rsplit('/', 1)[-1]
+        if base in TARGETS or allowed_member(name) or base.lower().endswith(('.tar.gz', '.tgz', '.tar')):
+            return []  # A normal device package has its own raw data.
+        if re.fullmatch(r'Datacollect_[A-Za-z0-9_.-]{1,200}\.zip', base, re.I):
+            members.append((member, name, base))
+    return members
+
+
+def _parse_input(path, days, cancel):
+    path = Path(path)
+    if path.suffix.lower() == '.zip':
+        with zipfile.ZipFile(path) as archive:
+            batch = _batch_members(archive)
+            if batch:
+                if len(batch) > 256 or sum(member.file_size for member, _, _ in batch) > MAX_TOTAL:
+                    raise ValueError('批量采集包超过256个子包或2GB安全上限，请拆分后导入')
+                hosts, errors = [], []
+                for member, name, base in batch:
+                    if cancel():
+                        break
+                    label = str(path) + '!' + name
+                    local = None
+                    try:
+                        with tempfile.TemporaryDirectory(prefix='bmc-inspector-') as tmp:
+                            directory = Path(tmp)
+                            # Only carry over an exact IPv4 directory, never archive paths.
+                            ip = next((p for p in reversed(name.split('/')[:-1])
+                                       if re.fullmatch(r'(?:[0-9]{1,3}\.){3}[0-9]{1,3}', p)
+                                       and _valid_ip(p)), '')
+                            if ip:
+                                directory /= ip
+                                directory.mkdir()
+                            local = directory / base
+                            with archive.open(member) as source, local.open('xb') as dest:
+                                shutil.copyfileobj(source, dest, 1024 * 1024)
+                            host = parse(local, days)
+                        host['source'] = label
+                        hosts.append(host)
+                    except Exception as e:
+                        errors.append({'source': label, 'error': str(e).replace(str(local), label) if local is not None else str(e)})
+                return hosts, errors, len(batch)
+    return [parse(path, days)], [], 1
 
 
 def _looks_like_package(path):
@@ -593,6 +647,8 @@ def _looks_like_package(path):
     try:
         if name.endswith('.zip'):
             with zipfile.ZipFile(path) as z:
+                if _batch_members(z):
+                    return True
                 for member in z.namelist()[:300]:
                     member = member.replace('\\', '/')
                     if member.startswith('dump_info/') or '/dump_info/' in member:
@@ -614,8 +670,11 @@ def _looks_like_package(path):
 def discover(folder):
     base = install_dir().resolve()
     skip = {'boot_test', '_test_tmp', '_tmpcases', '__pycache__', '_build'}
+    folder = Path(folder)
+    if folder.is_file():
+        return [folder]
     found = []
-    for p in Path(folder).rglob('*'):
+    for p in folder.rglob('*'):
         if not p.is_file():
             continue
         if any(part in skip for part in p.parts):
@@ -653,14 +712,18 @@ def scan(paths, days=7, progress=lambda *a: None, cancel=lambda: False):
     hosts = []
     errors = []
     done = 0
+    packages = len(items)
     workers = min(4, max(1, os.cpu_count() or 2))
     executor = ThreadPoolExecutor(max_workers=workers)
-    futures = {executor.submit(parse, p, days): p for p in items}
+    futures = {executor.submit(_parse_input, p, days, cancel): p for p in items}
     try:
         for future in as_completed(futures):
             path = futures[future]
             try:
-                hosts.append(future.result())
+                rows, failures, count = future.result()
+                hosts.extend(rows)
+                errors.extend(failures)
+                packages += count - 1
             except Exception as e:
                 errors.append({'source': str(path), 'error': str(e)})
             done += 1
@@ -675,7 +738,7 @@ def scan(paths, days=7, progress=lambda *a: None, cancel=lambda: False):
         if key not in latest or _time_key(h) > _time_key(latest[key]):
             latest[key] = h
     hosts = sorted(latest.values(), key=_ip_key)
-    return {'version': VERSION, 'hosts': hosts, 'errors': errors, 'packages': len(items),
+    return {'version': VERSION, 'hosts': hosts, 'errors': errors, 'packages': packages,
             'parsed': len(latest), 'snapshots': len(hosts), 'recent_days': days,
             'cancelled': bool(cancel())}
 
@@ -694,7 +757,7 @@ def export(result, directory):
             yield [h['ip'], h.get('model', ''), h['sn'], h.get('vendor', ''), h['collected'],
                    h.get('time_basis', ''), h['status']] + [
                        h['components'].get(k, '') for k in ('CPU', '内存', '电源', '风扇', '存储')
-                   ] + ['；'.join(x['message'] for x in h['findings']), h['source'], h.get('ip_source',''), h.get('sn_source','')]
+                   ] + [h['problem_summary'] if h.get('review_scope') else '；'.join(x['message'] for x in h['findings']), h['source'], h.get('ip_source',''), h.get('sn_source','')]
 
     def disk_rows():
         yield ['BMC地址', '服务器型号', '服务器序列号', '控制器', '槽位', '型号', '容量', '硬盘序列号', '固件', '状态', '阵列', '通电小时', '剩余寿命']
@@ -720,7 +783,16 @@ def export(result, directory):
             w.writerows(map(safe,row) for row in rows())
     groups = [(h['sn'], h.get('model',''), h['ip'], memory_inventory(h.get('texts',{}), raw=True))
               for h in result['hosts']]
-    write_workbook(out / '硬件巡检明细.xlsx', [(name, rows()) for name, rows in tables] + serial_sheets(groups))
+    book = [(name, rows()) for name, rows in tables] + serial_sheets(groups)
+    sds_history = [['服务器序列号','类型','部件或传感器','原文或说明','来源','解析后行号','依据']]
+    for host in result['hosts']:
+        for event in host['history']:
+            if event['level'] in ('SDS 历史事件','SDS 历史来源'):
+                sds_history.append([host['sn'],event['level'],event['component'],event['message'],
+                                    event['file'],event['line'],event['evidence']])
+    if len(sds_history)>1:
+        book.append(('SDS历史记录',sds_history))
+    write_workbook(out / '硬件巡检明细.xlsx', book)
 
     e = lambda v: html.escape(str(v))
     counts = defaultdict(int)
@@ -739,7 +811,7 @@ def export(result, directory):
     if result.get('cancelled'):
         parts.append('<p>扫描已取消，本报告仅包含已完成部分。</p>')
     parts.append('<h2>结论汇总</h2><table><thead><tr><th>结论</th><th>台数</th></tr></thead><tbody>')
-    for status in ('故障', '警告', '未见当前异常'):
+    for status in ('故障', '警告', '未见当前异常', '快照未见异常'):
         parts.append(f'<tr><td>{status}</td><td>{counts.get(status, 0)}</td></tr>')
     parts.append('</tbody></table>')
     parts.append('<h2>设备清单</h2><table><thead><tr>'
@@ -764,7 +836,7 @@ def export(result, directory):
             parts.append('<details><summary>历史记录（' + str(len(h['history'])) + '）</summary>')
             for item in h['history']:
                 parts.append('<p class="muted">' + e('【' + item['level'] + '】' + item['message']) + '</p>')
-                if item['level'] == '换件记录':
+                if item['level'] in ('换件记录','SDS 历史事件','SDS 历史来源'):
                     parts.append('<pre>' + e(f"{item['file']}:{item['line']}\n{item['evidence']}") + '</pre>')
             parts.append('</details>')
     parts.append('<h2>采集包来源</h2>')

@@ -166,10 +166,11 @@ class App(tk.Tk):
         bg,fg=SEVERITY.get(host['status'],('#E8F6F0','#16694F'))
         findings=host['findings']
         count=sum(f.get('severity') == host['status'] for f in findings)
-        title=f"本机有 {count} 项{host['status']}" if count else '已识别项目未见当前异常'
+        title=f"本机有 {count} 项{host['status']}" if count else '硬件快照未见异常' if host.get('review_scope') else '已识别项目未见当前异常'
         self.device_heading.configure(text=title,background=bg,foreground=fg)
-        self.alert_count.set(f"本机检查事项 {len(findings)} 项 · 选择一项查看原文依据" if findings
-                             else '结论仅适用于采集时点和已识别项目。')
+        scope=host.get('review_scope')
+        self.alert_count.set((f"本机检查事项 {len(findings)} 项"+ (' · '+scope if scope else ' · 选择一项查看原文依据'))
+                             if findings else scope or '结论仅适用于采集时点和已识别项目。')
         self.alert_tree.delete(*self.alert_tree.get_children())
         severity_order={'故障':0,'警告':1}
         for index in sorted(range(len(findings)),key=lambda i:severity_order.get(findings[i].get('severity'),3)):
@@ -191,7 +192,7 @@ class App(tk.Tk):
         else:
             self.put(self.summary,'当前没有需展开的告警依据。')
         history='\n\n'.join(f'【{x["level"]}】{x["message"]}\n依据：{x["file"]} 第{x["line"]}行\n{x["evidence"]}' for x in host['history'])
-        self.put(self.past,history or '未识别到需展示的历史记录。')
+        self.put(self.past,history or host.get('review_scope') or '未识别到需展示的历史记录。')
         self.render_inventory(host)
 
     def show_overview(self,has_findings):

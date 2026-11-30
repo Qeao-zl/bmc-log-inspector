@@ -1,0 +1,66 @@
+name: Publish Windows v1.4.18
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/release-v1.4.18.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-windows-v1.4.18
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Test and build
+        run: |
+          python -m pip install -r requirements-dev.txt
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -m unittest -v
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python build_portable.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $report = Get-Content dist/ui-smoke-1.4.18.json -Raw | ConvertFrom-Json
+          if ($report.version -ne '1.4.18' -or $report.gui -ne 'passed' -or $report.xlsx_export -ne 'passed') { throw 'Unexpected release version or smoke result' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-release-v1.4.18
+          path: |
+            dist/ServerLogInspector_v1.4.18.zip
+            dist/SHA256SUMS.txt
+          if-no-files-found: error
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-release-v1.4.18
+      - name: Verify package and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_COMMIT: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          sed -i 's/\r$//' SHA256SUMS.txt
+          grep -Ex '[0-9a-f]{64}  ServerLogInspector_v1\.4\.18\.zip' SHA256SUMS.txt
+          sha256sum -c SHA256SUMS.txt
+          gh release create v1.4.18 ServerLogInspector_v1.4.18.zip SHA256SUMS.txt \
+            --target "$RELEASE_COMMIT" --latest --title "ServerLogInspector v1.4.18" \
+            --notes "Windows 10/11 64 位便携版。H3C HDM SDS 新增 NVMe 快照、按 CPU 和槽位区分 DIMM；已识别的 .sbe SEL 原文单独列于历史记录，不参与当前结论；未验证的时间、级别及未识别的内部记录不推断。支持多台 LogCollect ZIP 合包导入。保留 XLSX 补录表。本版未签名，解压后运行。使用同版本 SHA256SUMS.txt 校验。"

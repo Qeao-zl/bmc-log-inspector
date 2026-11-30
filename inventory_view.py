@@ -192,8 +192,8 @@ def collect_parts(host):
     for disk in host.get('disks', []):
         slot = disk.get('Device Name') or disk.get('ID') or MISSING
         ctrl = clean(disk.get('controller'))
-        name = f'{slot} · 控制器 {ctrl}' if ctrl != MISSING else slot
-        file = next((f for f, _ in named_files(texts, 'RAID_Controller_Info.txt')), '')
+        name = f'{slot} · NVMe' if ctrl == 'NVMe' else f'{slot} · 控制器 {ctrl}' if ctrl != MISSING else slot
+        file = disk.get('source_file','') or next((f for f, _ in named_files(texts, 'RAID_Controller_Info.txt')), '')
         if not file and ctrl != MISSING:
             matches = [f for f in texts if f.endswith(f'_raid_conf[{ctrl}].txt')]
             file = matches[0] if len(matches) == 1 else ''

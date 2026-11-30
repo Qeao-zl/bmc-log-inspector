@@ -1,5 +1,7 @@
 """Synthetic end-to-end export check for the source or the packaged Windows EXE."""
+import io
 import json
+import tarfile
 from pathlib import Path
 import subprocess
 import sys
@@ -76,6 +78,59 @@ def verify_export(command, work):
         formula = cross.find(".//m:c[@r='A2']/m:f", NS).text
         if "'内存序列号补录'!C3" not in formula:
             raise RuntimeError('Cross-reference must follow its matching DIMM prefix entry')
+
+    # The release must also exercise an SDS file through the finished Windows ZIP.
+    hdm_inputs = work / 'synthetic-hdm'
+    hdm_inputs.mkdir()
+    with tarfile.open(hdm_inputs / 'HDM_SYNTHETIC_20260312.sds', 'w') as t:
+        files = {
+            'static/FruInfo.ini': '[BaseBoard]\nProduct Product Name=SYNTHETIC-HDM\nProduct Serial Number=0000000123',
+            'static/hardware_info.ini': ''.join(
+                f'[Memory Details: Dimm Index {i}]\nLocation=Processor {i}\nSocket ID=A0\n'
+                f'Status=Normal\nSize=32768 MB\nSerial Number={serial}\n'
+                for i, serial in enumerate(('00000111','00000112'),1)),
+            'static/nvme_info.ini': '[NVME: NVMe #1]\nPhy Slot=Front slot 20\nPd Status=Normal\n'
+                'Model Number=SYNTHETIC-NVME\nSN=00000456\nCapacity=3.84TB\nSMART Warnings=0xff',
+        }
+        frame = bytearray(50)
+        frame[0]=0xA8
+        frame[6:12]=bytes.fromhex('03 00 01 00 00 00')
+        frame[19]=2
+        frame[26]=4
+        frame[33:40]=b'CPU1_A0'
+        frame.extend(b'Uncorrectable ECC error')
+        frame[1:3]=len(frame).to_bytes(2,'little')
+        stream=io.BytesIO()
+        with tarfile.open(fileobj=stream,mode='w:gz') as events:
+            entry=tarfile.TarInfo('00000001_20260312_20260312.sbe')
+            entry.size=len(frame)
+            events.addfile(entry,io.BytesIO(frame))
+        pack=stream.getvalue()
+        entry=tarfile.TarInfo('./event/00000001_20260312_20260312.tar.gz')
+        entry.size=len(pack)
+        t.addfile(entry,io.BytesIO(pack))
+        for name, value in files.items():
+            data = value.encode('utf-8')
+            member = tarfile.TarInfo(name)
+            member.size = len(data)
+            t.addfile(member, io.BytesIO(data))
+    out = work / 'synthetic-hdm-output'
+    subprocess.run([*command, '--scan', str(hdm_inputs), '--out', str(out)], cwd=work, check=True, timeout=45)
+    result = json.loads((out / '分析结果.json').read_text(encoding='utf-8'))
+    host, = result['hosts']
+    disk, = host['disks']
+    if result['errors'] or host['findings'] or host['status'] != '快照未见异常' \
+            or disk['Device Name'] != 'Front slot 20' or disk['Serial Number'] != '00000456':
+        raise RuntimeError('Unexpected SDS drive or snapshot result')
+    events=[row['message'] for row in host['history'] if row['level']=='SDS 历史事件']
+    if events!=['CPU1_A0：Uncorrectable ECC error']:
+        raise RuntimeError('SDS historical ECC must be retained only in history')
+    with ZipFile(out / '硬件巡检明细.xlsx') as z:
+        xml = ET.fromstring(z.read('xl/worksheets/sheet3.xml'))
+        for ref, expect in {'F2':'Processor 1 / A0','F3':'Processor 2 / A0',
+                            'N2':'00000111','N3':'00000112'}.items():
+            if xml.find(f".//m:c[@r='{ref}']/m:is/m:t", NS).text != expect:
+                raise RuntimeError(f'SDS worksheet lost original DIMM identity in {ref}')
 
 if __name__ == '__main__':
     from tempfile import TemporaryDirectory
