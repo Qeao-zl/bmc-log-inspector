@@ -144,6 +144,19 @@ class SoftButton(tk.Canvas):
             for i,(line,y,font) in enumerate(zip(labels,ys,fonts)):
                 color=ACCENT if selected and i==0 else MUTED if i==2 else fg
                 self.create_text(x,y,text=format_fit(self,line,font,w-29),anchor='w',font=font,fill=color)
+        elif kind=='Filter':
+            # Keep the complete category and count visible at narrow widths/high DPI.
+            font=(UI_FONT,10,'bold' if selected else 'normal')
+            measure=tkfont.Font(root=self,font=font)
+            if measure.measure(labels[0]) > w-12:
+                size=max(1,round(10*float(self.tk.call('tk','scaling'))))
+                while size>1:
+                    font=(UI_FONT,-size,font[2])
+                    measure.configure(size=-size)
+                    if measure.measure(labels[0])<=w-12:
+                        break
+                    size-=1
+            self.create_text(w/2,h/2,text=labels[0],fill=fg,font=font,tags=('filter-label',))
         else:
             font=(UI_FONT,10,'bold' if primary or selected else 'normal')
             self.create_text(w/2,h/2,text=format_fit(self,labels[0],font,w-14),fill=fg,font=font)
@@ -574,11 +587,11 @@ def build(app,version):
     metrics.pack(fill='x',pady=(3,17))
     app.metric_buttons={}
     app.filter=tk.StringVar(value='全部')
-    for col,status in enumerate(('全部','故障','警告','未见当前异常','快照未见异常')):
+    for col,status in enumerate(('全部','故障','警告','未见当前异常')):
         style='Selected.Filter.TButton' if col==0 else 'Filter.TButton'
-        button=SoftButton(metrics,text=filter_label(status)+' 0',style=style,height=32,width=51,
+        button=SoftButton(metrics,text=filter_label(status)+' 0',style=style,height=32,width=1,
                           background=SIDEBAR,command=lambda value=status:app.set_filter(value))
-        metrics.columnconfigure(col,weight=1)
+        metrics.columnconfigure(col,weight=2 if col==3 else 1,minsize=104 if col==3 else 55)
         button.grid(row=0,column=col,sticky='ew',padx=(0,3))
         app.metric_buttons[status]=button
     progress_frame=ttk.Frame(left,style='Sidebar.TFrame',padding=(3,6))
@@ -680,8 +693,12 @@ def build(app,version):
     app.protocol('WM_DELETE_WINDOW',app.close);app.after(150,app.poll)
 
 
+def filter_status(status):
+    return '未见当前异常' if status == '快照未见异常' else status
+
+
 def filter_label(status):
-    return {'未见当前异常':'未见异常','快照未见异常':'仅快照'}.get(status, status)
+    return '未见异常' if filter_status(status) == '未见当前异常' else status
 
 
 def build_inventory(app):

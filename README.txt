@@ -1,4 +1,9 @@
-服务器日志巡检工具 v1.4.18
+服务器日志巡检工具 v1.4.21
+
+左侧只显示四个完整筛选项：全部、故障、警告、未见异常。
+内存明细优先显示经同包换件记录核实的完整序列号，原 8 位另列保留。
+内存序列号补录表的 B 列保留日志原值，C 列能核实时直接显示完整号。
+无可靠来源时保留原值，不猜前缀；不改变当前告警判定。
 
 一、直接运行
 适用于Windows 10/11 64位。将ZIP完整解压到本地文件夹，双击ServerLogInspector.exe。
@@ -26,33 +31,5 @@
 导出含设备地址和序列号，请妥善保存。
 
 项目与更新：https://github.com/Qeao-zl/bmc-log-inspector
-本版本发布页：https://github.com/Qeao-zl/bmc-log-inspector/releases/tag/v1.4.18
-Windows ZIP：https://github.com/Qeao-zl/bmc-log-inspector/releases/download/v1.4.18/ServerLogInspector_v1.4.18.zip
-SHA256 校验：https://github.com/Qeao-zl/bmc-log-inspector/releases/download/v1.4.18/SHA256SUMS.txt
-在下载目录打开 PowerShell，运行 Get-FileHash -LiteralPath './ServerLogInspector_v1.4.18.zip' -Algorithm SHA256，与校验文件核对。
-详细说明见同目录README.md。
-
-CPU与内存：右侧新增CPU、内存标签，逐项查看配置和日志来源。左侧显示服务器序列号；相同BMC地址、不同序列号的设备分别展示，可按序列号搜索。空DIMM槽位单独列出，缺失字段不推断为健康。
-
-导出新增“内存明细.csv”：每条在位内存一行，包含服务器地址与序列号、槽位、型号、容量、速率、内存序列号、固件及健康状态，附日志来源。空槽位不作为在位内存导出，缺失或未知格式会明确标注。
-
-
-x86 / AMI LCOC 支持（v1.4.7）
-支持本次验证的 HUAQIN P6220 LCOC TAR采集包，包括.gz及无扩展名文件；其他x86厂商格式尚未验证。
-通过FRU真实序列号区分同BMC地址设备；重复采集合并，展示最新采集时点。
-内存可纠正ECC显示黄色；明确不可纠正ECC或电源硬件失败显示红色。电源输入异常显示黄色，不直接认定电源模块损坏。
-SEL恢复事件保留在历史；实时传感器状态优先。正常在位位、关机和未提供传感器不当作硬件损坏。
-CPU、内存清单来自BIOS缓存，不以缓存Health=OK覆盖当前告警。MEM_STATUS编号与物理DIMM槽位未核验，不强行关联。
-未取得 RAID 物理盘、阵列状态时不输出相关告警；USB设备不当作业务硬盘。
-采集时间取文件名，时区尚未核验；2000年等时钟异常事件保留原始时间，不认定为近期故障。
-仅读取硬件日志白名单，不加载包内密钥、账户等配置。公开仓库与软件包不包含客户日志。
-
-
-v1.4.7：补充XFUSION x86 LogCollect格式兼容。支持Fan1 Front/Rear双转子转速；内存及直通盘仅有槽位、缺少有效资产信息时标记数据不完整，不计入确认在位数量，不将默认OK/Normal作为健康结论。明确故障字段仍保留。仅有占位记录的硬盘不进入明细；原始日志仍可追溯。
-
-
-v1.4.8 多厂商日志支持
-新增HDM .7z封装的SDS、独立.sds解析：读取BaseBoard FRU、CPU/内存清单、传感器、LSI物理盘槽位及按盘序列号关联逻辑卷。已识别的 .sbe SEL 文本仅列于历史记录，不作为当前告警；其余内部事件不解码。7z展开上限256MB，SDS内部展开上限512MB，硬件成员上限16MB，不加载密钥与账户配置。
-Lenovo .tzz、HPE .ahs现会出现在目录导入结果中，并在读取失败详情明确标注尚不支持解码；不静默忽略、不判断健康。其他HDM固件结构可能不兼容。
-现有XFUSION/Huawei/KunLun的dump_info TAR格式继续使用原解析；只做格式验证，不生成客户批次分析报告。
-源码运行需安装requirements-dev.txt；便携包已包含7z依赖，无需额外安装。
+本版可从对应 GitHub Actions 构建结果下载；校验文件见同一次构建的 SHA256SUMS.txt。
+在下载目录打开 PowerShell，运行 Get-FileHash -LiteralPath './ServerLogInspector_v1.4.21.zip' -Algorithm SHA256，与校验文件核对。

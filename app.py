@@ -5,7 +5,7 @@ import tkinter as tk
 from tkinter import ttk,filedialog,messagebox
 from tkinter.scrolledtext import ScrolledText
 from core import scan,discover,export,VERSION
-from view import build, NEUTRAL, SEVERITY, UI_FONT, filter_label, SoftButton
+from view import build, NEUTRAL, SEVERITY, UI_FONT, filter_label, filter_status, SoftButton
 from inventory_view import GROUPS, MISSING, clean, collect_parts, memory_mib, format_memory_mib
 
 def enable_windows_dpi():
@@ -84,7 +84,7 @@ class App(tk.Tk):
         if not self.result:
             return
         hosts=self.result['hosts']
-        counts=Counter(h['status'] for h in hosts)
+        counts=Counter(filter_status(h['status']) for h in hosts)
         for label,button in self.metric_buttons.items():
             count=len(hosts) if label=='全部' else counts[label]
             button.configure(text=f'{filter_label(label)} {count}',
@@ -96,7 +96,7 @@ class App(tk.Tk):
             model=h.get('model') or MISSING
             if self.query.get().casefold() not in ' '.join((h['ip'],h['sn'],model,h.get('vendor',''))).casefold():
                 continue
-            if self.filter.get() not in ('全部',h['status']):
+            if self.filter.get() not in ('全部',filter_status(h['status'])):
                 continue
             title=model if len(model)<=20 else model[:19]+'…'
             self.tree.insert('', 'end',iid=str(i),text=title+'\n'+model,
@@ -166,7 +166,7 @@ class App(tk.Tk):
         bg,fg=SEVERITY.get(host['status'],('#E8F6F0','#16694F'))
         findings=host['findings']
         count=sum(f.get('severity') == host['status'] for f in findings)
-        title=f"本机有 {count} 项{host['status']}" if count else '硬件快照未见异常' if host.get('review_scope') else '已识别项目未见当前异常'
+        title=f"本机有 {count} 项{host['status']}" if count else '已识别项目未见当前异常'
         self.device_heading.configure(text=title,background=bg,foreground=fg)
         scope=host.get('review_scope')
         self.alert_count.set((f"本机检查事项 {len(findings)} 项"+ (' · '+scope if scope else ' · 选择一项查看原文依据'))
