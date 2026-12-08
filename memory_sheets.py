@@ -25,9 +25,12 @@ def serial_sheets(groups):
                 matrix[j+1].append('')
                 detail[j+2].extend(['','',''])
                 continue
-            raw = dimms[j].get('sn') or ''
+            resolved = dimms[j].get('sn') or ''
+            raw = dimms[j].get('raw sn', resolved)
             n = j+3
+            # The validated complete ID is materialized as text; a manual prefix still overrides it.
+            value = f'IF(AND({a}{n}="",EXACT({b}{n},"{raw}")),"{resolved}",{a}{n}&{b}{n})' if raw != resolved else f'{a}{n}&{b}{n}'
             detail[j+2].extend([Cell('', style=1), Cell(raw, style=2),
-                                Cell(raw, formula=f'IF({b}{n}="","",{a}{n}&{b}{n})')])
-            matrix[j+1].append(Cell(raw, formula=f'IF(\'{ENTRY}\'!{c}{n}="","",\'{ENTRY}\'!{c}{n})'))
+                                Cell(resolved, formula=f'IF({b}{n}="","",{value})')])
+            matrix[j+1].append(Cell(resolved, formula=f'IF(\'{ENTRY}\'!{c}{n}="","",\'{ENTRY}\'!{c}{n})'))
     return [(CROSS, matrix), (ENTRY, detail)]

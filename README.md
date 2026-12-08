@@ -21,7 +21,7 @@
 
 ## 下载
 
-**当前版本：v1.4.18（Windows 10/11 64 位）**
+**当前 GitHub Release：v1.4.18（Windows 10/11 64 位）**
 
 - [下载 ServerLogInspector_v1.4.18.zip](https://github.com/Qeao-zl/bmc-log-inspector/releases/download/v1.4.18/ServerLogInspector_v1.4.18.zip)
 - [下载 SHA256SUMS.txt](https://github.com/Qeao-zl/bmc-log-inspector/releases/download/v1.4.18/SHA256SUMS.txt) · [查看本版本发布说明](https://github.com/Qeao-zl/bmc-log-inspector/releases/tag/v1.4.18)
@@ -338,3 +338,7 @@ Lenovo .tzz、HPE .ahs现会出现在目录导入结果中，并在读取失败�
 源码运行需安装requirements-dev.txt；便携包已包含7z依赖，无需额外安装。
 
 H3C HDM SDS：已解析的硬件快照可用于核对 NVMe 和内存资产。历史页及报告只列本格式可识别的 .sbe SEL 原文和偏移；不推断记录时间、告警级别或其他内部记录。当前结论仅依据已识别的硬件快照。
+
+### v1.4.20 更新
+
+内存明细与补录表显示经同包换件事件核验的完整序列号，保留原始短码和依据。未核验的短码不自动拼接。

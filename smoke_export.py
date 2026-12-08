@@ -10,6 +10,7 @@ from zipfile import ZipFile
 
 NS = {'m': 'http://schemas.openxmlformats.org/spreadsheetml/2006/main'}
 SERIALS = ['00098541', '012345678901234501', '012345678901234502']
+FULL_SERIAL = '1234567800098541'
 
 def verify_export(command, work):
     inputs = work / 'synthetic-input'
@@ -26,6 +27,8 @@ def verify_export(command, work):
         z.writestr('dump_info/AppDump/FruData/fruinfo.txt', fru)
         z.writestr('dump_info/mem_info', memory)
         z.writestr('dump_info/current_event.txt', 'System in health state.')
+        z.writestr('dump_info/dump_log', 'begin at 2026-11-27 04:00:00')
+        z.writestr('dump_info/AppDump/BMC/time_zone.txt', 'UTC(UTC)')
         z.writestr('dump_info/LogDump/remote_log',
                    '2026-11-27T03:55:01+00:00 0000012345 sensor_alarm: '
                    '1,2026-11-27 03:55:00,Normal,0x01000041,Asserted,'
@@ -55,8 +58,8 @@ def verify_export(command, work):
             return values
         if cells(1, ['A2', 'B2', 'C2', 'O2']) != ['192.0.2.101', 'SYNTHETIC-SERVER', '0000012345', '采集目录名']:
             raise RuntimeError('Packaged export did not preserve system identity and BMC source')
-        if cells(3, ['N2', 'N3', 'N4']) != SERIALS:
-            raise RuntimeError('Packaged export did not preserve DIMM serials')
+        if cells(3, ['N2', 'N3', 'N4']) != [FULL_SERIAL, *SERIALS[1:]] or cells(3, ['V2']) != [SERIALS[0]]:
+            raise RuntimeError('Packaged export did not preserve resolved and original DIMM serials')
         styles = ET.fromstring(z.read('xl/styles.xml'))
         text_styles = styles.find('m:cellXfs', NS)
         worksheet = ET.fromstring(z.read('xl/worksheets/sheet5.xml'))
@@ -70,7 +73,11 @@ def verify_export(command, work):
                 raise RuntimeError('Prefix input must be formatted as Text')
             if b.find('m:is/m:t', NS).text != raw:
                 raise RuntimeError('Incorrect unedited DIMM suffix')
-            if c.find('m:f', NS).text != f'IF(B{n}="","",A{n}&B{n})' or c.find('m:v', NS).text != raw:
+            expected = FULL_SERIAL if n == 3 else raw
+            formula = f'IF(B{n}="","",A{n}&B{n})'
+            if n == 3:
+                formula = f'IF(B{n}="","",IF(AND(A{n}="",EXACT(B{n},"{raw}")),"{expected}",A{n}&B{n}))'
+            if c.find('m:f', NS).text != formula or c.find('m:v', NS).text != expected:
                 raise RuntimeError('Incorrect prefix formula or initial display')
         cross = ET.fromstring(z.read('xl/worksheets/sheet4.xml'))
         if cross.find(".//m:c[@r='A1']/m:is/m:t", NS).text != '0000012345':

@@ -102,7 +102,7 @@ def named_files(texts, *basenames):
             yield name, text
 
 
-def csv_inventory(texts, group, basename):
+def csv_inventory(texts, group, basename, serials=None):
     pattern = r'^Cpu\d+' if group == 'CPU' else r'^Memory\d+'
     hdm_source='static/hardware_info.ini'
     hdm_prefix='Processors:' if group=='CPU' else 'Memory Details:'
@@ -131,6 +131,9 @@ def csv_inventory(texts, group, basename):
                 state = '资产字段已读取' if verified else '字段待确认'
             if 'BIOS缓存' in file:
                 state = 'BIOS 缓存 · ' + state if state == '资产字段已读取' else 'BIOS 缓存' if state == '资产已识别' else state
+            if group == '内存' and (hit := (serials or {}).get(f'{file}:{n}')):
+                row['日志原始序列号'] = row.get('sn', '')
+                row['sn'], row['完整号依据'] = hit
             original,original_line=file,n
             if verified and file.startswith('派生清单（来源static/hardware_info.ini）/'):
                 match=re.fullmatch(pattern,values[0],flags=re.I)
@@ -188,7 +191,7 @@ def collect_parts(host):
     result = {group: [] for group in GROUPS}
     texts = host.get('texts', {})
     result['CPU'].extend(csv_inventory(texts, 'CPU', 'cpu_info'))
-    result['内存'].extend(csv_inventory(texts, '内存', 'mem_info'))
+    result['内存'].extend(csv_inventory(texts, '内存', 'mem_info', host.get('dimm_serials')))
     for disk in host.get('disks', []):
         slot = disk.get('Device Name') or disk.get('ID') or MISSING
         ctrl = clean(disk.get('controller'))

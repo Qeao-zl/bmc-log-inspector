@@ -11,11 +11,14 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta, timezone
 from functools import lru_cache
 
-VERSION = '1.4.18'
+VERSION = '1.4.20'
 TARGETS = {'current_event.txt', 'sensor_info.txt', 'fdm_output', 'maintenance_log',
            'RAID_Controller_Info.txt', 'SMARTAttribute', 'cpu_info', 'mem_info',
            'fan_info.txt', 'psu_info.txt', 'dump_log', 'time_zone.txt', 'SAS_Log',
            'SATA_Log', 'fruinfo.txt', 'net_info.txt', 'remote_log'}
+SEL_TAR = 'dump_info/AppDump/sensor_alarm/sel.tar'
+SEL_CSV = 'eo_sel.csv'
+SEL_LIMIT = 8 * 1024 * 1024
 MAX_MEMBER = 64 * 1024 * 1024
 MAX_TOTAL = 2 * 1024 * 1024 * 1024
 DEFAULT_RULES = [
@@ -58,6 +61,15 @@ def read_archive(path):
     texts = {}
     budget = [0]
 
+    def add_sel(name, stream):
+        try:
+            with tarfile.open(fileobj=stream, mode='r:') as sel:
+                rows = [m for m in sel if m.isfile() and m.name.removeprefix('./') == SEL_CSV]
+                if len(rows) == 1 and rows[0].size <= SEL_LIMIT:
+                    texts[name + '!' + SEL_CSV] = decode(sel.extractfile(rows[0]).read(SEL_LIMIT + 1))
+        except (tarfile.TarError, OSError, EOFError):
+            pass  # Optional evidence must not prevent reading the package.
+
     def read_tar(stream, prefix=''):
         with tarfile.open(fileobj=stream, mode='r|*') as t:
             for m in t:
@@ -67,6 +79,9 @@ def read_archive(path):
                 if budget[0] > MAX_TOTAL:
                     raise ValueError('采集包解压数据超过2GB安全上限')
                 name = m.name.replace('\\', '/')
+                if name.removeprefix('./') == SEL_TAR and m.size <= SEL_LIMIT:
+                    add_sel(prefix + name, io.BytesIO(t.extractfile(m).read(SEL_LIMIT + 1)))
+                    continue
                 if name.rsplit('/', 1)[-1] not in TARGETS and not allowed_member(name):
                     continue
                 if m.size > MAX_MEMBER:
@@ -91,6 +106,11 @@ def read_archive(path):
                         raise ValueError('内层采集包过大')
                     with z.open(m) as stream:
                         read_tar(stream, name + '!')
+                elif name.removeprefix('./') == SEL_TAR and m.file_size <= SEL_LIMIT:
+                    budget[0] += m.file_size
+                    if budget[0] > MAX_TOTAL:
+                        raise ValueError('日志超过安全上限')
+                    add_sel(name, io.BytesIO(z.read(m)))
                 elif name.rsplit('/', 1)[-1] in TARGETS:
                     if name.rsplit('/', 1)[-1] == 'remote_log' and m.file_size > MAX_MEMBER:
                         continue
@@ -101,7 +121,7 @@ def read_archive(path):
     else:
         with open(path, 'rb') as f:
             read_tar(f)
-    if not any(k.rsplit('/', 1)[-1] != 'remote_log' for k in texts):
+    if not any(k.rsplit('/', 1)[-1] in TARGETS - {'remote_log'} or allowed_member(k.split('!')[-1]) for k in texts):
         raise ValueError('未识别到LogCollect硬件日志，不支持此文件格式')
     return texts
 
@@ -339,6 +359,95 @@ def _dimm_replacements(texts, server_sn, sampled_at, snapshots):
     return groups, cutoffs
 
 
+_SEL_REPLACEMENT = re.compile(
+    r'(?P<slot>DIMM[0-9]+) is replaced from SN\((?P<old>[A-Za-z0-9-]{4,64}|NO DIMM)\) '
+    r'to SN\((?P<new>[A-Za-z0-9-]{4,64}|NO DIMM)\)'
+    r'(?: \(SN:[A-Za-z0-9-]{4,64}(?:, BN:[^()\r\n]{1,100})?\))?\.', re.I)
+
+
+def _supplement_dimm_serials(texts, replacements, sampled_at, timezone_delta):
+    """Use the newest on-box replacement only when it matches the sampled inventory."""
+    if not sampled_at:
+        return {}
+    inventories = [(f, t) for f, t in texts.items() if f.rsplit('/', 1)[-1] == 'mem_info']
+    if len(inventories) != 1:
+        return {}  # Never join multiple inventories/hosts on a DIMM name alone.
+    filename, body = inventories[0]
+    wrapper = filename.rpartition('!')[0]
+    slots = defaultdict(list)
+    # Count all physical slots including empty/duplicate rows, before selecting candidates.
+    for row in memory_inventory({filename: body}, raw=True, include_empty=True):
+        slot = row.get('dimm name', '').upper()
+        if re.fullmatch(r'DIMM[0-9]+', slot):
+            slots[slot].append(row)
+    events = defaultdict(list)
+    for slot, rows in replacements.items():
+        events[slot].extend((when, old, new, file, ln, 'remote_log')
+                            for when, old, new, file, ln, _ in rows
+                            if file.rpartition('!')[0] == wrapper)
+    for file, body in texts.items():
+        if not file.endswith(SEL_TAR + '!' + SEL_CSV) or file.rsplit('!',1)[0].rpartition('!')[0] != wrapper:
+            continue
+        reader = csv.DictReader(io.StringIO(body))
+        if not {'Event Type','Event Description','Generation Time','Status','Event Code'} <= set(reader.fieldnames or ()):
+            continue
+        for record in reader:
+            if (record.get('Event Type'), record.get('Status'), (record.get('Event Code') or '').lower()) != ('Memory','Asserted','0x01000041'):
+                continue
+            match = _SEL_REPLACEMENT.fullmatch(record.get('Event Description') or '')
+            if not match:
+                continue
+            try:
+                when = datetime.strptime(record.get('Generation Time') or '', '%Y-%m-%d %H:%M:%S') + timedelta(hours=timezone_delta)
+            except ValueError:
+                continue
+            if when > sampled_at:
+                continue
+            slot, old, new = (match[k].upper() for k in ('slot','old','new'))
+            if old != new:
+                events[slot].append((when, old, new, file, reader.line_num, 'SEL'))
+    resolved = {}
+    evidence_lines = {}
+    for slot, rows in slots.items():
+        if len(rows) != 1 or inventory_presence(rows[0]) != 'present' or not events[slot]:
+            continue
+        row = rows[0]
+        short = row.get('sn', '')
+        if not re.fullmatch(r'[0-9A-Fa-f]{8}', short) or short.upper() in ('00000000','FFFFFFFF'):
+            continue
+        latest = max(e[0] for e in events[slot])
+        current = [e for e in events[slot] if e[0] == latest]
+        # A more recent different module, removal or conflicting event invalidates fallback.
+        if len({(e[1], e[2]) for e in current}) != 1:
+            continue
+        _, old, candidate, *_ = current[0]
+        if not re.fullmatch(r'[A-Z0-9-]{9,64}', candidate) or not candidate.endswith(short.upper()):
+            continue
+        same_tail_ids = {value for event in events[slot] for value in event[1:3]
+                         if len(value) > 8 and value.endswith(short.upper())}
+        if (old.endswith(short.upper()) or len(same_tail_ids) > 1) and {e[5] for e in current} != {'remote_log','SEL'}:
+            continue  # If different IDs share the tail, require agreement from both captured records.
+        sources = '；'.join(dict.fromkeys(f'{e[3]}:{e[4]}' for e in sorted(current, key=lambda e: e[5])))
+        # Preserve the original case from the evidence, rather than normalizing the displayed value.
+        file, line = current[0][3:5]
+        if file not in evidence_lines:
+            evidence_lines[file] = texts[file].splitlines()
+        match = re.search(r'to SN\(('+re.escape(candidate)+r')\)', evidence_lines[file][line-1], re.I)
+        if match:
+            resolved[(filename, row['line'])] = (match[1], sources)
+    return resolved
+
+
+def displayed_memory_rows(host):
+    for row in memory_inventory(host.get('texts', {}), raw=True):
+        hit = host.get('dimm_serials', {}).get(f"{row['source']}:{row['line']}")
+        row['raw sn'] = row.get('sn', '')
+        if hit:
+            row['sn'], row['sn source'] = hit
+            row['note'] = '；'.join(filter(None, (row['note'], '完整号来自同包 BMC 换件记录')))
+        yield row
+
+
 def parse(path, days=7):
     path = Path(path)
     if path.suffix.lower() in ('.ahs','.tzz'):
@@ -497,6 +606,10 @@ def parse(path, days=7):
             add('当前', '传感器', v[1] + ' ' + v[2] + ' ' + v[3] + ' 状态 ' + v[4], source('sensor_info.txt'), ln, line)
 
     replacements, cutoffs = _dimm_replacements(texts, sn, base_dt, dimm_snapshots)
+    if bmc_dt and re.search(r'\b(?:UTC|GMT|CST)\b', tz, re.I) and sn != '未识别':
+        serials = _supplement_dimm_serials(texts, replacements, bmc_dt, delta)
+        if serials:
+            h['dimm_serials'] = {f'{file}:{line}': pair for (file,line),pair in serials.items()}
     for slot, rows in replacements.items():
         for when, old, new, file, ln, evidence in rows:
             h['history'].append(dict(level='换件记录', component=slot,
@@ -769,10 +882,10 @@ def export(result, directory):
                                                'Power-On Hours', 'Remnant Media Wearout')]
 
     def ram_rows():
-        yield ['BMC地址','服务器型号','服务器序列号','采集时间','槽位','DIMM名称','位置','厂商','内存型号','容量','类型','标称速率','当前速率','内存序列号','固件版本','Rank','位宽','健康状态','日志来源','行号','解析备注']
-        keys=('slot','dimm name','dimm location','manufacturer','part number','size','memory type','speed','current speed','sn','firmware version','rank','bit width','health','source','line','note')
+        yield ['BMC地址','服务器型号','服务器序列号','采集时间','槽位','DIMM名称','位置','厂商','内存型号','容量','类型','标称速率','当前速率','内存序列号','固件版本','Rank','位宽','健康状态','日志来源','行号','解析备注','日志原始内存序列号','完整号依据']
+        keys=('slot','dimm name','dimm location','manufacturer','part number','size','memory type','speed','current speed','sn','firmware version','rank','bit width','health','source','line','note','raw sn','sn source')
         for h in result['hosts']:
-            rows=memory_inventory(h.get('texts',{}), raw=True)
+            rows=displayed_memory_rows(h)
             for row in rows:
                 yield [h['ip'],h.get('model',''),h['sn'],h['collected']]+[row.get(k,'') for k in keys]
 
@@ -781,7 +894,7 @@ def export(result, directory):
         with (out / (name + '.csv')).open('w', encoding='utf-8-sig', newline='') as f:
             w = csv.writer(f)
             w.writerows(map(safe,row) for row in rows())
-    groups = [(h['sn'], h.get('model',''), h['ip'], memory_inventory(h.get('texts',{}), raw=True))
+    groups = [(h['sn'], h.get('model',''), h['ip'], list(displayed_memory_rows(h)))
               for h in result['hosts']]
     book = [(name, rows()) for name, rows in tables] + serial_sheets(groups)
     sds_history = [['服务器序列号','类型','部件或传感器','原文或说明','来源','解析后行号','依据']]
@@ -898,7 +1011,7 @@ def hardware_details(texts, filename):
     return '\n\n'.join(sections) or ('未取得CPU清单。' if filename=='cpu_info' else '未取得内存清单。')
 
 
-def memory_inventory(texts, *, raw=False):
+def memory_inventory(texts, *, raw=False, include_empty=False):
     rows=[]
     for name,text in texts.items():
         if name.replace('\\','/').rsplit('/',1)[-1]!='mem_info':continue
@@ -909,7 +1022,7 @@ def memory_inventory(texts, *, raw=False):
             if '(col 1)' in line.lower():
                 header=[re.sub(r'\s*\(col\s+\d+\)','',v,flags=re.I).strip().lower() for v in values];continue
             if not re.match(r'^Memory\d+',values[0],re.I):continue
-            if any(v.upper()=='NO DIMM' for v in values):continue
+            if not include_empty and any(v.upper()=='NO DIMM' for v in values):continue
             row=dict(zip(header,values)) if header and len(header)==len(values) else {'slot':values[0],'note':'字段格式未识别：'+line}
             if inventory_presence(row)=='unknown':
                 if not raw and row.get('health','').lower() in ('ok','unknown','n/a',''):row['health']='未判定'
