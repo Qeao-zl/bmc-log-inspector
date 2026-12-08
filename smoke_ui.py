@@ -35,7 +35,31 @@ def run(app_factory=None):
         canvas=app.tree.cards
         def shown(tag):
             return tuple(canvas.itemcget(item,'text') for item in canvas.find_withtag(tag))
+        assert list(app.metric_buttons)==['全部','故障','警告','未见当前异常']
+        snapshot=dict(hosts[0], sn='SNAPSHOT-ONLY', status='快照未见异常',
+                      review_scope='当前结论仅依据硬件快照')
+        app.result={'hosts':[*hosts,snapshot],'errors':[]}
+        app.set_filter('未见当前异常'); app.update()
+        assert app.tree.get_children()==('0','3')
+        assert app.metric_buttons['未见当前异常'].cget('text')=='未见异常 2'
+        assert shown('3:status')==('未见异常',)
+        app.result={'hosts':hosts,'errors':[]}
+        app.set_filter('全部');app.update()
+        app.tree.selection_set('2');app.select();app.update()
         original_scale=float(app.tk.call('tk','scaling'))
+        for size in ('1080x700','1440x900'):
+            app.geometry(size);app.update()
+            for ratio in (1.0,1.25,1.5,1.75,2.0):
+                app.tk.call('tk','scaling',96*ratio/72)
+                for key,label in zip(app.metric_buttons,('全部','故障','警告','未见异常')):
+                    button=app.metric_buttons[key]
+                    button.configure(text=label+' 256')
+                    assert button.itemcget('filter-label','text')==label+' 256'
+                    bounds=button.bbox('filter-label')
+                    assert 0<=bounds[0]<bounds[2]<=button.winfo_width(), (label,ratio,size,bounds)
+                    assert 0<=bounds[1]<bounds[3]<=button.winfo_height(), (label,ratio,size,bounds)
+        app.tk.call('tk','scaling',original_scale)
+        app.refresh();app.update()
         for ratio in (1.0,1.25,1.5):
             app.tk.call('tk','scaling',96*ratio/72)
             app.tree.redraw()

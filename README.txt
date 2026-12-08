@@ -1,5 +1,6 @@
-服务器日志巡检工具 v1.4.20
+服务器日志巡检工具 v1.4.21
 
+左侧只显示四个完整筛选项：全部、故障、警告、未见异常。
 内存明细优先显示经同包换件记录核实的完整序列号，原 8 位另列保留。
 内存序列号补录表的 B 列保留日志原值，C 列能核实时直接显示完整号。
 无可靠来源时保留原值，不猜前缀；不改变当前告警判定。
@@ -31,4 +32,4 @@
 
 项目与更新：https://github.com/Qeao-zl/bmc-log-inspector
 本版可从对应 GitHub Actions 构建结果下载；校验文件见同一次构建的 SHA256SUMS.txt。
-在下载目录打开 PowerShell，运行 Get-FileHash -LiteralPath './ServerLogInspector_v1.4.20.zip' -Algorithm SHA256，与校验文件核对。
+在下载目录打开 PowerShell，运行 Get-FileHash -LiteralPath './ServerLogInspector_v1.4.21.zip' -Algorithm SHA256，与校验文件核对。
